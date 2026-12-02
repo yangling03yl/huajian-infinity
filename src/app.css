@@ -189,6 +189,17 @@ input {
   color: var(--text);
   font-size: inherit;
 }
+/* 段首缩进两字：Enter 新建的段落有缩进，Shift+Enter 的续行没有，
+   两种换行一眼可分（中文写作习惯）。列表 / 引用 / 表格里的段落不缩进。 */
+.editor-container.prose p {
+  text-indent: 2em;
+}
+.editor-container.prose li p,
+.editor-container.prose blockquote p,
+.editor-container.prose td p,
+.editor-container.prose th p {
+  text-indent: 0;
+}
 .editor-container.prose a {
   color: var(--accent);
 }

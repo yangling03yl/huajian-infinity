@@ -8,6 +8,7 @@ import {
   setParagraphFontSizeCommand,
   type ParagraphSchemaLike,
 } from './font-size';
+import { plainTextLineClipboard } from './clipboard';
 
 export interface EditorInstance {
   /** 同步获取当前 markdown（用于切换/关闭时 flush） */
@@ -140,6 +141,7 @@ export async function createEditor(
         splitBlockAs,
       }),
     )
+    .use(plainTextLineClipboard)
     .use(listener)
     .use(history)
     .create();

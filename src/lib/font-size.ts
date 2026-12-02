@@ -5,7 +5,7 @@
  *
  * - 每个段落（`paragraph`）带一个 `fontSize` attr，`null` 表示默认字号（16px）；
  * - 标题（`heading`）不带该 attr，字号由级别固定；
- * - Enter 新建段落时由 `splitBlockAs` 强制新块为默认段落，天然回到默认样式；
+ * - Enter 新建段落时由 `splitBlockAs` 强制新块为段落并继承当前段落字号；
  * - Shift+Enter 的 `hardbreak` 是段落内的子节点，不改变段落 attr，因此样式保留。
  *
  * 为什么必须改成段落属性：
@@ -405,10 +405,10 @@ export type SplitBlockAsFn = (
 ) => Command;
 
 /**
- * Enter 接管：拆分后强制新块为「默认段落」。
+ * Enter 接管：拆分后新块固定为「段落」，并继承当前段落的字号。
  *
- * - Enter（硬换行 / 段落切换）→ 新段落 `fontSize = null`、类型为 paragraph；
- * - 标题内按 Enter → 新块是正文（不会一直卡在标题里）；
+ * - Enter（换行 / 段落切换）→ 新段落 `fontSize` 与当前段落一致；标题没有字号
+ *   attr，从标题里回车会回到默认字号的正文（不会一直卡在标题里）；
  * - Shift+Enter 走 baseKeymap 的 hardbreak，段落 attr 不变，样式保留；
  * - 以下情况返回 false，把按键交还 baseKeymap：代码块、表格、空的列表项/引用块。
  */
@@ -440,7 +440,11 @@ export function createEnterKeymap(splitBlockAs: SplitBlockAsFn): MilkdownPlugin[
         const paragraphType = ctx.get(schemaCtx).nodes.paragraph;
         if (!paragraphType) return false;
 
-        return splitBlockAs(() => paragraphType.create())(state, dispatch);
+        // splitBlockAs 会把被拆分的文本块（node）传进来：新段落沿用它的字号。
+        // 标题没有 fontSize attr，`?? null` 自然回落默认字号。
+        return splitBlockAs((node) =>
+          paragraphType.create({ fontSize: node.attrs.fontSize ?? null }),
+        )(state, dispatch);
       },
   );
 

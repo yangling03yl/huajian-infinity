@@ -48,7 +48,8 @@ function loadPdfFonts(): Promise<Record<string, string>> {
 
 /** pdfmake 段落样式（继承 defaultStyle 的字体与行高） */
 const PDF_STYLES: Record<string, Record<string, unknown>> = {
-  p: { margin: [0, 0, 0, 4] },
+  // leadingIndent：段首缩进两字（默认字号 10.5pt × 2），与编辑器里的 text-indent: 2em 对应
+  p: { margin: [0, 0, 0, 4], leadingIndent: 21 },
   // 段落字号写在整段 <span style="font-size: Npx"> 上，html-to-pdfmake 会把它
   // 转成 fontSize；这里显式声明 span，避免行内标签被当成未知标签丢弃
   span: {},

@@ -40,6 +40,7 @@
 │       ├── types.ts            共享类型
 │       ├── stores.ts           全局状态与花匣/花笺操作
 │       ├── editor.ts           Milkdown 初始化与编辑器接口
+│       ├── clipboard.ts        纯文本剪贴板按行输出（段落间单换行）
 │       ├── font-size.ts        段落字号模型、序列化、旧格式迁移
 │       ├── note-history.ts     会话内退回/前进历史
 │       ├── session.ts          保存协调器
