@@ -20,26 +20,28 @@
 │
 ├── src/                        Svelte 5 前端
 │   ├── main.ts                 挂载入口
-│   ├── App.svelte              应用外壳、启动恢复、主题、窗口控制
-│   ├── app.css                 全局样式、主题变量、编辑器排版
+│   ├── App.svelte              应用外壳、启动恢复、主题、设置、窗口控制
+│   ├── app.css                 「纸墨」设计系统：主题变量、通用控件、编辑器排版
 │   ├── assets/fonts/           PDF 导出用中文字体
 │   ├── components/             UI 组件
 │   │   ├── Sidebar.svelte      花匣列表、新建/打开、花匣排序
 │   │   ├── BoxItem.svelte      单个花匣及其花笺列表
-│   │   ├── TabBar.svelte       已打开花笺标签
+│   │   ├── TabBar.svelte       已打开花笺标签（顶栏整行都是标签）
 │   │   ├── EditorPane.svelte   编辑器生命周期、保存、快照、导出
 │   │   ├── Toolbar.svelte      标题、字号、历史、快照、导出
-│   │   ├── SnapshotPanel.svelte 快照列表与操作
+│   │   ├── SnapshotPanel.svelte 快照列表与操作（与纸面并排的一栏）
 │   │   ├── DiffPane.svelte     快照差异与预览
-│   │   ├── StatusBar.svelte    状态栏
+│   │   ├── SettingsMenu.svelte 设置菜单：界面样式、字数统计规则
+│   │   ├── StatusBar.svelte    状态栏（花匣信息、字数、保存状态、版本）
 │   │   ├── ColorPicker.svelte  颜色选择
-│   │   ├── ThemePicker.svelte  主题选择
-│   │   └── NewBoxModal.svelte  新建花匣
+│   │   ├── NewBoxModal.svelte  新建花匣
+│   │   ├── Modal.svelte        通用确认弹窗
+│   │   └── Icon.svelte         统一图标渲染（路径数据在 lib/icons.ts）
 │   └── lib/
 │       ├── api.ts              Tauri invoke 封装
-│       ├── types.ts            共享类型
+│       ├── types.ts            共享类型（含 WidthMode、WordCountRule）
 │       ├── stores.ts           全局状态与花匣/花笺操作
-│       ├── editor.ts           Milkdown 初始化与编辑器接口
+│       ├── editor.ts           Milkdown 初始化、编辑器接口、字数统计
 │       ├── clipboard.ts        纯文本剪贴板按行输出（段落间单换行）
 │       ├── font-size.ts        段落字号模型、序列化、旧格式迁移
 │       ├── note-history.ts     会话内退回/前进历史
@@ -49,13 +51,14 @@
 │       ├── diff.ts             行级差异
 │       ├── dnd.ts              指针拖拽
 │       ├── colors.ts           调色盘
-│       ├── themes.ts           主题定义
+│       ├── themes.ts           五套主题的浅色/深色令牌
+│       ├── icons.ts            图标路径数据
 │       └── vendor-types.d.ts   第三方包类型补充
 │
 ├── src-tauri/                  Rust + Tauri 后端
 │   ├── src/
 │   │   ├── main.rs             程序入口
-│   │   ├── lib.rs              Tauri 组装、插件、关窗握手、命令注册
+│   │   ├── lib.rs              Tauri 组装、插件、单实例、关窗握手、命令注册
 │   │   ├── commands.rs         Tauri 命令
 │   │   ├── box_store.rs        .hxl 打包/解包、笔记与快照 CRUD
 │   │   ├── note_doc.rs         笔记 md 分段格式
@@ -92,13 +95,15 @@
 - 写盘失败必须回滚内存状态，不能留下“内存改了、磁盘没改”的半状态。
 - 路径、文件名、`note.file` 必须先校验再 I/O。
 - 不允许静默丢数据；失败必须返回中文错误并让用户看见。
+- 用户数据根目录与 app 标识符无关（固定 `<config_dir>/huajian`），改标识符或并存安装不得影响既有数据。
 
 ### 2.2 前端
 
 - 使用 Svelte 5 runes：`$state`、`$derived`、`$effect`；状态集中放 `stores.ts`，不引入新的状态管理库。
 - 所有后端调用统一走 `src/lib/api.ts`，组件不直接 `invoke`。
 - 保存链路不可绕过：保留去抖自动保存、写入串行队列、切标签/关花匣/关窗口前的 flush。
-- 样式使用 `app.css` 和主题变量，不硬编码主题色。
+- 样式只用 `app.css` 的「纸墨」令牌与主题变量（`--desk` / `--chrome` / `--canvas` / `--paper` / `--ink*` / `--accent` / `--line`），不硬编码主题色；新增主题只在 `themes.ts` 给基础色，派生令牌由 `app.css` 用 `color-mix` 统一推导。
+- 图标统一走 `Icon.svelte` + `lib/icons.ts`，不混用 Unicode 字形与手写 SVG。
 - 代码注释、错误提示、界面文案保持中文。
 - 新增 npm 运行时依赖必须先确认。
 
@@ -114,17 +119,18 @@
 
 - 旧版 `.hxl`、无标记笔记、旧 `settings.json` 必须可读。
 - 笔记解析/序列化必须满足 `parse(serialize(x)) == x`，保留尾部空白和空行。
-- 修改 `.hxl`、笔记 md、`settings.json` 格式时必须提供迁移或回填。
+- 修改 `.hxl`、笔记 md、`settings.json` 格式时必须提供迁移或回填；新增字段一律带默认值并容忍未知值回落。
 - 保留 `<!--hxl:` 行首转义规则，防止用户正文截断。
 - 快照元信息、版本号和分段结构保持稳定。
 - 改格式必须补旧格式、往返、边界内容测试。
 
 ### 2.5 测试与验收
 
-- 前端改动：`npm run check` 必须通过。
+- 前端改动：`npm run check` 必须通过（0 错误 0 警告）。
 - Rust 改动：`cargo test --manifest-path src-tauri/Cargo.toml` 必须通过。
 - 导出改动：`node scripts/test-export.mjs` 必须验证。
 - 保存链路改动：必须手工冒烟自动保存、切标签、关花匣、关窗口。
+- 交付包：`npm run tauri build -- --bundles deb`（只出本机能用的 deb），产物在 `src-tauri/target/release/bundle/deb/`。
 - 不允许带失败检查交付。
 - 汇报必须写清跑了什么、结果如何、还有什么风险。
 
@@ -142,6 +148,8 @@
 - 最小改动，不顺手重构、不格式化无关代码。
 - 不碰用户数据：不删除 `.hxl`、`.bak`、`settings.json` 和用户正文。
 - 删除文件、重置分支、批量改名前必须先确认。
+- 构建/安装只在用户明确要求时执行；`dpkg -i`、卸载、删目录属于不可逆操作，先确认再动手。
+- 应用带 `tauri-plugin-single-instance`：第二个实例会立即退出，验证时不要与用户正在运行的窗口抢同一份数据。
 - 汇报：改了什么、为什么改、测了什么、有什么风险。
 
 ---
@@ -199,7 +207,10 @@ Windows: %APPDATA%\huajian\花笺\settings.json
 macOS:   ~/Library/Application Support/huajian/花笺/settings.json
 ```
 
-字段：`theme`、`dark`、`sidebar_width`、`width_mode`、`boxes`。
+字段：`theme`、`dark`、`sidebar_width`、`width_mode`（`left75` / `full`）、`word_count_rule`（`char` / `word2`）、`boxes`。
+
+- `full_width` 是已废弃的旧字段，只读不写。
+- 未知取值（已删除的宽度档、未知字数规则）在 `AppSettings::sanitized()` 里回落到默认。
 
 ---
 
@@ -215,8 +226,11 @@ macOS:   ~/Library/Application Support/huajian/花笺/settings.json
 | 用户数据目录/迁移 | `paths.rs`、`settings.rs` |
 | 新增 Tauri 命令 | `commands.rs`、`lib.rs`、`api.ts`、`types.ts` |
 | 主题 | `themes.ts`、`app.css` |
+| 设置项 | `SettingsMenu.svelte`、`App.svelte`、`stores.ts`、`settings.rs`、`commands.rs` |
+| 字数统计 | `editor.ts`、`StatusBar.svelte`、`stores.ts` |
+| 图标 | `lib/icons.ts`、`components/Icon.svelte` |
 | 导出 | `export.ts`、`sanitize.ts`、`scripts/test-export.mjs` |
-| 打包配置 | `tauri.conf.json`、`icons/`、桌面模板 |
+| 打包配置 | `tauri.conf.json`、`Cargo.toml`、桌面模板、`icons/` |
 
 ---
 
