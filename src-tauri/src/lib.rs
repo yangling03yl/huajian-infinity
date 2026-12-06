@@ -118,6 +118,7 @@ pub fn run() {
             commands::write_bytes,
             commands::get_settings,
             commands::set_appearance,
+            commands::set_word_count_rule,
             commands::reorder_boxes,
             commands::get_startup_hx,
             commands::get_startup_notice,

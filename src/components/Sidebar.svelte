@@ -1,8 +1,16 @@
 <script lang="ts">
   import { boxes, showHint } from '../lib/stores';
   import { api, errMsg } from '../lib/api';
-  import { claimDrag, makeGhost, nudgeScrollContainer, positionGhost, releaseDrag, removeGhost } from '../lib/dnd';
+  import {
+    claimDrag,
+    makeGhost,
+    nudgeScrollContainer,
+    positionGhost,
+    releaseDrag,
+    removeGhost,
+  } from '../lib/dnd';
   import BoxItem from './BoxItem.svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     onNewBox: () => void;
@@ -31,7 +39,9 @@
     // 同时 click 仍落在 head 上，不破坏折叠/展开
     try {
       (head as HTMLElement).setPointerCapture(e.pointerId);
-    } catch { /* 捕获失败不影响后续流程 */ }
+    } catch {
+      /* 捕获失败不影响后续流程 */
+    }
     pending = { idx, startX: e.clientX, startY: e.clientY };
   }
 
@@ -145,38 +155,29 @@
 </script>
 
 <aside class="sidebar">
-  <header class="sidebar-head">
-    <span class="logo">花笺<span class="latin">infinity</span></span>
-    <div class="head-actions">
-      <button class="icon-btn" title="新建花匣" onclick={onNewBox}>＋</button>
-      <button class="icon-btn folder-btn" title="打开花匣" onclick={onOpenBox} aria-label="打开花匣">
-        <svg
-          class="folder-icon"
-          viewBox="0 0 24 24"
-          width="18"
-          height="18"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            class="folder-tab"
-            style="fill: var(--folder-tab);"
-            d="M4 4.6h4.2l1.8 2.1H20.4v2.9H4z"
-          />
-          <path
-            class="folder-body"
-            style="fill: var(--folder-body);"
-            d="M4 9.6h16.4v10.6H4z"
-          />
-        </svg>
+  <div class="side-head">
+    <span class="side-title">花匣</span>
+    <div class="side-actions">
+      <button class="icon-btn" type="button" title="新建花匣" aria-label="新建花匣" onclick={onNewBox}>
+        <Icon name="plus" />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title="打开花匣（.hxl）"
+        aria-label="打开花匣"
+        onclick={onOpenBox}
+      >
+        <Icon name="folder" />
       </button>
     </div>
-  </header>
+  </div>
 
   <div class="box-list" bind:this={boxListEl}>
     {#each $boxes as b, i (b.info.id)}
       <div
         class="box-slot"
+        role="presentation"
         class:dragging={dragIdx === i}
         class:drag-over={overIdx === i && dragIdx !== i}
         onpointerdown={(e) => onSlotPointerDown(e, i)}
@@ -185,11 +186,15 @@
           box={b.info}
           expanded={b.expanded}
           notes={b.notes}
-          onRenameRequest={onRenameRequest}
+          {onRenameRequest}
         />
       </div>
     {:else}
-      <div class="hint">没有打开的花匣<br />点击 ＋ 新建，或 <svg class="hint-folder" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3.5 6.4h4.6l1.9 2.2h10.5v9.2a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></svg> 打开 .hxl 文件</div>
+      <div class="hint">
+        <Icon name="folder" size={26} stroke={1.3} />
+        <p>还没有打开的花匣</p>
+        <p class="sub">点右上角 ＋ 新建，或打开一个 .hxl 文件</p>
+      </div>
     {/each}
   </div>
 </aside>
@@ -199,87 +204,66 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--bg-sidebar);
+    background: var(--desk);
     overflow: hidden;
   }
-  .sidebar-head {
+  .side-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--border);
+    height: 36px;
+    padding: 0 8px 0 14px;
     flex: none;
   }
-  .logo {
-    font-size: 17px;
+  .side-title {
+    font-size: 11.5px;
     font-weight: 700;
-    letter-spacing: -0.5px;
-    color: var(--accent);
-    user-select: none;
+    letter-spacing: 0.14em;
+    color: var(--ink-3);
   }
-  /* 拉丁字母字重偏细，收紧一点让「花笺infinity」整体更紧凑 */
-  .logo .latin {
-    letter-spacing: -0.7px;
-  }
-  .head-actions {
+  .side-actions {
     display: flex;
     gap: 2px;
-  }
-  /* ---- 打开花匣：自绘双色文件夹图标 ---- */
-  /* 上盖由主题强调色与侧栏底色调出，随主题变化，不再用固定棕色 */
-  .folder-btn {
-    color: var(--accent);
-    --folder-tab: color-mix(in srgb, var(--accent) 60%, var(--bg-sidebar));
-    --folder-body: var(--accent);
-  }
-  .folder-btn:hover {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-  }
-  .folder-icon {
-    display: block;
-    overflow: visible;
-  }
-  .folder-tab,
-  .folder-body {
-    transition: transform 0.16s ease;
-  }
-  /* 前板描边用侧栏底色，切出前后层次 */
-  .folder-body {
-    stroke: var(--bg-sidebar);
-    stroke-width: 0.7;
-    stroke-linejoin: round;
-  }
-  .folder-btn:hover .folder-body {
-    transform: translateY(0.6px);
-  }
-  .folder-btn:active .folder-body {
-    transform: translateY(1.2px);
   }
   .box-list {
     flex: 1;
     overflow-y: auto;
-    padding: 4px 0 12px;
+    padding: 2px 6px 14px;
   }
   .box-slot {
-    border-top: 2px solid transparent;
+    position: relative;
+    border-radius: var(--r-md);
   }
   .box-slot.dragging {
-    opacity: 0.45;
+    opacity: 0.4;
   }
-  .box-slot.drag-over {
-    border-top-color: var(--accent);
+  /* 落点指示：目标花匣上方一条强调色细线 */
+  .box-slot.drag-over::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: -2px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    z-index: 2;
   }
   .hint {
-    color: var(--text-dim);
-    font-size: 13px;
-    line-height: 1.8;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 48px 16px;
+    color: var(--ink-3);
     text-align: center;
-    padding: 40px 16px;
   }
-  /* 提示文案里的迷你文件夹：跟随文字颜色，保持与主题一致 */
-  .hint-folder {
-    display: inline-block;
-    vertical-align: -2px;
+  .hint p {
+    margin: 0;
+    font-size: 13px;
+  }
+  .hint .sub {
+    font-size: 12px;
+    opacity: 0.85;
   }
 </style>

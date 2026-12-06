@@ -1,5 +1,5 @@
 import { writable, get } from 'svelte/store';
-import type { BoxInfo, NoteMeta, OpenBox, Tab, WidthMode } from './types';
+import type { BoxInfo, NoteMeta, OpenBox, Tab, WidthMode, WordCountRule } from './types';
 import { api, errMsg } from './api';
 import { flushNow } from './session';
 import { dropHistory, dropBoxHistories } from './note-history';
@@ -30,6 +30,8 @@ export function showHint(text: string): void {
 }
 /** 当前打开花笺的字数；null 表示尚未载入（状态栏以「-」占位） */
 export const wordCount = writable<number | null>(null);
+/** 字数统计规则（设置项）；改动后编辑器会立即按新规则重算当前花笺的字数 */
+export const wordCountRule = writable<WordCountRule>('char');
 /** 光标所在段落的样式；heading 0 = 正文，fontSize null = 默认字号（16px） */
 export const editorSel = writable<{ heading: number; fontSize: number | null }>({ heading: 0, fontSize: null });
 

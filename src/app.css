@@ -1,35 +1,99 @@
+/* ==========================================================================
+   花笺 infinity —「纸墨」设计系统
+   --------------------------------------------------------------------------
+   层次：桌面(--desk) → 顶栏/面板(--chrome) → 纸下桌面(--canvas) → 笺纸(--paper)
+   基础色由 src/lib/themes.ts 按主题注入（写在 html 的内联 style 上，优先级高于这里），
+   本文件负责：落点默认值、派生令牌、通用控件、编辑器排版。
+   ========================================================================== */
+
 :root {
   color-scheme: light;
-  --font-ui: 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Source Han Sans SC',
-    system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, 'Cascadia Mono', monospace;
+
+  --font-ui: 'Inter', 'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  /* 正文用衬线（宋体）：花笺是写信用的纸，界面用无衬线，正文回到书写的质感 */
+  --font-editor: 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'STSong',
+    'SimSun', 'Noto Serif SC', serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, 'Cascadia Mono',
+    'Noto Sans Mono CJK SC', monospace;
   /* 正文默认字号：与 src/lib/font-size.ts 的 DEFAULT_FONT_SIZE 保持一致 */
   --editor-font-size: 16px;
+  /* 纸面的左右内缩：工具条与正文共用同一个值，保证左缘对齐 */
+  --editor-inset: clamp(16px, 2.4vw, 44px);
 
-  --bg: #faf9f7;
-  --bg-panel: #f4f2ee;
-  --bg-sidebar: #efece6;
-  --bg-hover: rgba(0, 0, 0, 0.055);
-  --bg-active: rgba(0, 0, 0, 0.09);
-  --border: #e3dfd7;
-  --text: #2f2b26;
-  --text-dim: #8a8378;
-  --accent: #b4753f;
+  /* ---- 主题落点（= 暖纸浅色；主题加载前避免白屏闪烁） ---- */
+  --desk: #e8e3d9;
+  --chrome: #f1ede5;
+  --canvas: #f5f1ea;
+  --paper: #fffdf8;
+  --line: #e1dbd0;
+  --line-strong: #d0c8ba;
+  --ink: #221f1b;
+  --ink-2: #5a5349;
+  --ink-3: #8c8478;
+  --accent: #a8632f;
+  --accent-ink: #ffffff;
   --danger: #c0392b;
+  --ok: #4f8a5b;
+  --shadow: rgba(70, 48, 22, 0.14);
+  --color-nord8: #88c0d0;
+  --color-nord10: #a8632f;
+  --color-gray-50: #f5f1ea;
+  --color-gray-100: #f1ede5;
+  --color-gray-200: #e1dbd0;
+  --color-gray-600: #8c8478;
+  --color-gray-700: #5a5349;
+  --color-gray-800: #221f1b;
+  --color-gray-900: #221f1b;
+
+  /* ---- 派生令牌：主题只需给基础色，其余在这里统一推导 ---- */
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --active: color-mix(in srgb, var(--ink) 9%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 42%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --shadow-1: 0 1px 2px color-mix(in srgb, var(--shadow) 70%, transparent);
+  --shadow-2: 0 8px 24px -8px var(--shadow), 0 2px 6px -2px color-mix(in srgb, var(--shadow) 60%, transparent);
+  --shadow-3: 0 24px 60px -16px var(--shadow), 0 6px 16px -6px color-mix(in srgb, var(--shadow) 70%, transparent);
+
+  /* ---- 形状与动效 ---- */
+  --r-xs: 5px;
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur: 140ms;
 }
 
 html.dark {
   color-scheme: dark;
-  --bg: #1e1c19;
-  --bg-panel: #242220;
-  --bg-sidebar: #2a2825;
-  --bg-hover: rgba(255, 255, 255, 0.06);
-  --bg-active: rgba(255, 255, 255, 0.1);
-  --border: #3a3733;
-  --text: #e8e2d8;
-  --text-dim: #928a7c;
-  --accent: #d99a63;
+  --desk: #141311;
+  --chrome: #1a1917;
+  --canvas: #0f0e0d;
+  --paper: #1b1a18;
+  --line: #2a2724;
+  --line-strong: #3a3631;
+  --ink: #ece6dc;
+  --ink-2: #b2a99c;
+  --ink-3: #7d7569;
+  --accent: #d9975f;
+  --accent-ink: #1c1410;
+  --danger: #e0695c;
+  --ok: #6fa878;
+  --shadow: rgba(0, 0, 0, 0.55);
+  --color-gray-50: #0f0e0d;
+  --color-gray-100: #1a1917;
+  --color-gray-200: #2a2724;
+  --color-gray-600: #7d7569;
+  --color-gray-700: #b2a99c;
+  --color-gray-800: #ece6dc;
+  --color-gray-900: #ece6dc;
 }
+
+/* ==========================================================================
+   基础
+   ========================================================================== */
 
 * {
   box-sizing: border-box;
@@ -41,10 +105,12 @@ body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
@@ -53,18 +119,28 @@ body {
   width: 100vw;
 }
 
+::selection {
+  background: var(--accent-soft);
+}
+
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink-3) 34%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--r-pill);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-dim);
+  background: color-mix(in srgb, var(--ink-3) 62%, transparent);
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
@@ -78,90 +154,216 @@ button {
   padding: 0;
 }
 
-input {
-  font-family: inherit;
+button:disabled {
+  cursor: default;
 }
 
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+/* ==========================================================================
+   通用控件
+   ========================================================================== */
+
+/* 图标按钮：透明底，悬停才显形，工具条与列表里大量使用 */
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  color: var(--text-dim);
-  transition: background 0.12s, color 0.12s;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  color: var(--ink-3);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
   flex: none;
 }
-.icon-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.icon-btn:active:not(:disabled) {
+  background: var(--active);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+}
+.icon-btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.icon-btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
-.primary-btn {
+/* 文字按钮 */
+.btn {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
-  font-weight: 500;
-  transition: filter 0.12s;
-}
-.primary-btn:hover {
-  filter: brightness(1.1);
-}
-
-.ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  color: var(--text);
-  background: var(--bg-panel);
-  transition: background 0.12s;
-}
-.ghost-btn:hover {
-  background: var(--bg-hover);
-}
-
-/* ---- 模态框 ---- */
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+.btn:disabled {
+  opacity: 0.45;
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  font-weight: 600;
+}
+.btn.danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-2);
+}
+.btn.ghost:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.btn.block {
+  width: 100%;
+}
+
+/* 小标签：花匣内的花笺数、快照版本号 */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--hover);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+/* 输入框 / 下拉：与按钮同一套圆角与高度 */
+.field,
+select.field {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.field::placeholder {
+  color: var(--ink-3);
+}
+
+/* Linux / Wayland (WebKitGTK) 下原生 <select> 会无视自定义配色渲染成浅灰，
+   与深色主题冲突；这里关掉原生外观，完全交给 CSS 画，箭头用主题色。 */
+select.field {
+  padding-right: 26px;
+  cursor: pointer;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-3) 50%),
+    linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* ==========================================================================
+   模态框
+   ========================================================================== */
+
+.modal-layer {
+  position: fixed;
+  inset: 0;
   z-index: 100;
+  display: grid;
+  place-items: center;
+  animation: mask-in 160ms var(--ease);
+}
+/* 遮罩本身是一个按钮：点击遮罩关闭，同时给键盘/读屏一个明确的出口 */
+.modal-mask {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+  backdrop-filter: blur(3px);
 }
 .modal {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  min-width: 320px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  position: relative;
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 22px 22px 18px;
+  box-shadow: var(--shadow-3);
+  animation: modal-in 180ms var(--ease);
 }
 .modal h3 {
-  margin: 0 0 14px;
-  font-size: 16px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
 }
-.modal input[type='text'] {
+.modal p {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.modal .field {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  outline: none;
-  margin-bottom: 14px;
+  height: 34px;
+  margin-bottom: 8px;
 }
-.modal input[type='text']:focus {
-  border-color: var(--accent);
+.modal-note {
+  margin: 0 0 18px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
 }
 .modal-actions {
   display: flex;
@@ -169,25 +371,45 @@ input {
   gap: 8px;
 }
 
-/* ---- 编辑器 ---- */
+@keyframes mask-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+/* ==========================================================================
+   编辑器排版
+   --------------------------------------------------------------------------
+   Milkdown 的 nord 主题整体写在 @layer 里，本文件的规则不在任何 layer，
+   因此优先级天然更高，无需再堆选择器。
+   ========================================================================== */
+
 .editor-container .ProseMirror:focus,
 .editor-container .ProseMirror:focus-visible {
   outline: none;
 }
 
-/* ---- 编辑器正文随主题配色与层级 ----
-   `.prose` 由 EditorPane 挂到编辑器容器上；此前只写了选择器却没加类，
-   整段规则是死代码，深色主题下标题与正文由 nord 浅色主题决定，几乎分不开。 */
 .editor-container.prose {
-  color: var(--text);
+  color: var(--ink);
+  font-family: var(--font-editor);
   /* 正文默认字号：段落字号为 null 时的落点，与 DEFAULT_FONT_SIZE 共用同一个变量 */
   font-size: var(--editor-font-size);
-  line-height: 1.85;
+  line-height: 1.9;
+  letter-spacing: 0.01em;
 }
 .editor-container.prose p,
 .editor-container.prose li {
-  color: var(--text);
+  color: var(--ink);
   font-size: inherit;
+}
+.editor-container.prose p {
+  margin: 0.55em 0;
 }
 /* 段首缩进两字：Enter 新建的段落有缩进，Shift+Enter 的续行没有，
    两种换行一眼可分（中文写作习惯）。列表 / 引用 / 表格里的段落不缩进。 */
@@ -202,56 +424,152 @@ input {
 }
 .editor-container.prose a {
   color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 3px;
 }
 
-/* 标题层级：字号由级别固定，不参与段落字号。
-   用比 nord 更具体的选择器覆盖，保证深色主题下层级、字重、间距都可分辨。 */
+/* 标题层级：字号由级别固定，不参与段落字号 */
 .editor-container.prose h1,
 .editor-container.prose h2,
 .editor-container.prose h3,
 .editor-container.prose h4,
 .editor-container.prose h5,
 .editor-container.prose h6 {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.01em;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-indent: 0;
 }
 .editor-container.prose h1 {
-  font-size: 1.9em;
-  margin: 1.1em 0 0.5em;
+  font-size: 1.85em;
+  margin: 1.2em 0 0.55em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
 }
 .editor-container.prose h2 {
-  font-size: 1.55em;
-  margin: 1em 0 0.45em;
+  font-size: 1.5em;
+  margin: 1.15em 0 0.45em;
 }
 .editor-container.prose h3 {
-  font-size: 1.3em;
-  margin: 0.9em 0 0.4em;
+  font-size: 1.28em;
+  margin: 1em 0 0.4em;
 }
 .editor-container.prose h4 {
-  font-size: 1.15em;
-  margin: 0.8em 0 0.35em;
+  font-size: 1.14em;
+  margin: 0.9em 0 0.35em;
 }
 .editor-container.prose h5 {
-  font-size: 1.05em;
-  margin: 0.75em 0 0.3em;
+  font-size: 1.04em;
+  margin: 0.8em 0 0.3em;
 }
 .editor-container.prose h6 {
   font-size: 1em;
-  margin: 0.7em 0 0.3em;
-  color: var(--text-dim);
+  margin: 0.8em 0 0.3em;
+  color: var(--ink-3);
+}
+/* 纸面最上方第一个标题不留上边距，正文从工具条下方自然开始 */
+.editor-container.prose > :first-child {
+  margin-top: 0;
 }
 
-/* ---- 侧边栏指针拖拽幽灵（克隆的行/标题，跟随指针） ---- */
+.editor-container.prose ul,
+.editor-container.prose ol {
+  margin: 0.6em 0;
+  padding-left: 1.7em;
+}
+.editor-container.prose li {
+  margin: 0.2em 0;
+}
+.editor-container.prose li::marker {
+  color: var(--ink-3);
+}
+
+.editor-container.prose blockquote {
+  margin: 0.9em 0;
+  padding: 0.1em 0 0.1em 1em;
+  border-left: 2px solid var(--accent-line);
+  color: var(--ink-2);
+}
+.editor-container.prose blockquote p {
+  margin: 0.3em 0;
+}
+
+.editor-container.prose code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.36em;
+  border-radius: var(--r-xs);
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.editor-container.prose pre {
+  margin: 0.9em 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  overflow: auto;
+  line-height: 1.65;
+}
+.editor-container.prose pre code {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 0.86em;
+}
+
+/* 分隔线：两端淡出的发丝线，像信笺上的折痕 */
+.editor-container.prose hr {
+  border: none;
+  height: 1px;
+  margin: 2.2em 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--line-strong) 18%,
+    var(--line-strong) 82%,
+    transparent
+  );
+}
+
+.editor-container.prose img {
+  max-width: 100%;
+  border-radius: var(--r-sm);
+}
+
+.editor-container.prose table {
+  margin: 1em 0;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.94em;
+}
+.editor-container.prose th,
+.editor-container.prose td {
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+}
+.editor-container.prose th {
+  background: var(--chrome);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   侧边栏指针拖拽幽灵（克隆的行/标题，跟随指针）
+   ========================================================================== */
+
 .dnd-ghost {
   position: fixed;
   z-index: 9999;
   pointer-events: none;
   margin: 0;
-  max-width: 240px;
+  max-width: 260px;
   overflow: hidden;
-  opacity: 0.95;
-  border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-2);
+  opacity: 0.96;
 }

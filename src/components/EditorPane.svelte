@@ -206,6 +206,8 @@
       const meta = await api.createSnapshot(tab.boxId, tab.noteId, null);
       split = { meta, snapshotMd: md, canMerge: true };
       liveMd = md;
+      // 对比与快照记录都是并排的一栏：三栏同时开着会把纸面挤到没法写字
+      showSnapshots = false;
     } catch (e) {
       alert(`复制快照失败: ${errMsg(e)}`);
     }
@@ -219,6 +221,7 @@
       const md = await api.readSnapshot(tab.boxId, tab.noteId, meta.id);
       split = { meta, snapshotMd: md, canMerge: false };
       liveMd = editor.getMarkdown();
+      showSnapshots = false;
     } catch (e) {
       alert(`读取快照失败: ${errMsg(e)}`);
     }
@@ -389,26 +392,36 @@
     onHistoryBack={() => void historyGo('back')}
     onHistoryForward={() => void historyGo('forward')}
   />
-  <div class="editor-body">
-    <div class="editor-wrap">
+  <div class="editor-body" class:has-side={!!split || (showSnapshots && !!$activeTab)}>
+    <div class="paper-col">
       <div class="editor-main">
-        <div bind:this={container} class="editor-container prose"></div>
+        <div class="sheet">
+          <div bind:this={container} class="editor-container prose"></div>
+        </div>
         {#if loading}
           <div class="loading-hint">载入中…</div>
         {/if}
       </div>
-      {#if split}
-        <DiffPane
-          meta={split.meta}
-          snapshotMd={split.snapshotMd}
-          currentMd={liveMd}
-          canMerge={split.canMerge}
-          onMerge={() => void mergeSplit()}
-          onDiscard={() => void discardSplit()}
-          onClose={() => (split = null)}
-        />
-      {/if}
     </div>
+    <!-- 空状态挂在编辑区而非纸面列上：纸面列的宽度随正文宽度模式变（75% / 铺满），
+         挂在它里面文字会跟着偏移；挂在这里则两种模式下都居中于整块编辑区 -->
+    {#if !$activeTab}
+      <div class="empty-state">
+        <p class="title">还没有打开花笺</p>
+        <p class="sub">从左侧花匣里选一篇，或点 ＋ 新建一篇开始写</p>
+      </div>
+    {/if}
+    {#if split}
+      <DiffPane
+        meta={split.meta}
+        snapshotMd={split.snapshotMd}
+        currentMd={liveMd}
+        canMerge={split.canMerge}
+        onMerge={() => void mergeSplit()}
+        onDiscard={() => void discardSplit()}
+        onClose={() => (split = null)}
+      />
+    {/if}
     {#if showSnapshots && $activeTab}
       <SnapshotPanel
         boxId={$activeTab.boxId}
@@ -435,28 +448,31 @@
     flex: 1;
     min-height: 0;
     display: flex;
+    /* 纸面之外的桌面：正文栏只占左侧时，右边留白就是这块底色 */
+    background: var(--canvas);
   }
-  .editor-wrap {
-    flex: 1;
+  /* 纸面列：正文所在的那片纸；宽度由 App 的宽度模式变量驱动 */
+  .paper-col {
+    width: var(--paper-fill, 100%);
     min-width: 0;
     display: flex;
-    background: var(--bg);
+    flex-direction: column;
+    background: var(--paper);
+  }
+  /* 旁边多出一栏（对比或快照记录）时让纸面吃满剩余宽度：再套一层 75% 会窄到没法写字 */
+  .editor-body.has-side .paper-col {
+    width: auto;
+    flex: 1 1 0;
   }
   .editor-main {
     position: relative;
     flex: 1;
-    min-width: 0;
+    min-height: 0;
     overflow: auto;
-    background: var(--bg);
   }
-  .editor-container {
-    /* 正文栏：宽度与左对齐由 .editor-area 上的变量驱动；左缘贴左与工具栏/状态栏对齐，右侧留白；工具栏与状态栏固定满宽，不随模式变化 */
-    width: var(--editor-col-fill, 100%);
-    max-width: var(--editor-col-max, none);
-    margin-left: var(--editor-col-margin-left, 0);
-    margin-right: auto;
-    padding: 28px var(--editor-inset, clamp(16px, 2.4vw, 44px)) 80px;
+  .sheet {
     min-height: 100%;
+    padding: 36px var(--editor-inset, 20px) 120px;
     user-select: text;
   }
   .loading-hint {
@@ -465,7 +481,33 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-dim);
+    color: var(--ink-3);
+    background: var(--paper);
     pointer-events: none;
+  }
+  /* 未打开花笺：整块桌面留白，不铺一张空纸；铺在编辑区上，两种正文宽度下位置一致 */
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--canvas);
+    color: var(--ink-3);
+    text-align: center;
+    padding: 24px;
+    pointer-events: none;
+  }
+  .empty-state .title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .empty-state .sub {
+    margin: 0;
+    font-size: 13px;
   }
 </style>

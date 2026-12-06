@@ -1,7 +1,8 @@
 import type { Ctx } from '@milkdown/ctx';
 import type { Editor as MilkdownEditor } from '@milkdown/core';
 import type { Selection } from '@milkdown/prose/state';
-import { editorSel, wordCount } from './stores';
+import { get } from 'svelte/store';
+import { editorSel, wordCount, wordCountRule } from './stores';
 import {
   createParagraphStylePlugins,
   headingInputGuard,
@@ -26,8 +27,28 @@ export interface EditorInstance {
 
 const AUTO_SAVE_MS = 1200;
 
+/** 空白不计入字数 */
+const SPACE = /\s/u;
+/** 字母与数字：只有这一类在「两个记 1 字」规则下折半 */
+const ALNUM = /[0-9A-Za-z]/;
+
 function countChars(text: string): number {
-  return [...text].filter((c) => !/\s/u.test(c)).length;
+  if (get(wordCountRule) === 'char') {
+    return [...text].filter((c) => !SPACE.test(c)).length;
+  }
+  let total = 0;
+  let run = 0;
+  for (const c of text) {
+    if (SPACE.test(c)) continue;
+    if (ALNUM.test(c)) {
+      run += 1;
+      continue;
+    }
+    // 汉字、标点等：先把前面那串字母数字按「每 2 个记 1 字」结算（不足 2 个按 1 字）
+    total += Math.ceil(run / 2) + 1;
+    run = 0;
+  }
+  return total + Math.ceil(run / 2);
 }
 
 /**
@@ -146,11 +167,14 @@ export async function createEditor(
     .use(history)
     .create();
 
+  let recount: () => void = () => {};
+
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    recount = () => wordCount.set(countChars(view.state.doc.textContent));
     // 初始字数：字数监听只在后续事务上触发，这里先按初始文档计一次，
     // 保证刚切换到的花笺立刻显示自己的字数，而不是残留上一篇的数值
-    wordCount.set(countChars(view.state.doc.textContent));
+    recount();
     syncSelection(view.state.selection);
     // 空花笺：光标自动置于第 0 行第 0 个字符并聚焦
     if (initialMd.trim().length === 0) {
@@ -159,6 +183,9 @@ export async function createEditor(
       view.focus();
     }
   });
+
+  // 设置里改了统计规则：立即按新规则重算当前花笺，不等下一次输入
+  const unsubRule = wordCountRule.subscribe(() => recount());
 
   return {
     getMarkdown: () => {
@@ -204,6 +231,7 @@ export async function createEditor(
     },
     destroy: async () => {
       if (timer) clearTimeout(timer);
+      unsubRule();
       await editor.destroy();
     },
   };

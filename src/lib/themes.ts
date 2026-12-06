@@ -1,15 +1,45 @@
-/** 界面主题：每套含浅色/深色两版，值覆盖 UI 变量与编辑器(nord)配色变量 */
+/**
+ * 界面主题：「纸墨」令牌体系。
+ *
+ * 每套主题只提供**基础色**（表面 / 线 / 墨 / 强调 / 语义 / 阴影色），
+ * 派生令牌（悬停、选中、强调淡底、阴影层级）由 `app.css` 用 `color-mix` 统一算出，
+ * 因此新增主题只需要调色，不必重复推导。
+ *
+ * 浅色与深色是同一套令牌的两次取值：深色不是「反色」，而是把纸换成深色笺、
+ * 墨换成浅色，保证正文对比度与浅色一致。
+ *
+ * 兼容：Milkdown 的 nord 主题仍在用 `--color-nord*` / `--color-gray-*`，
+ * 这里按同一套色板回填，避免编辑器里的代码块、表格、列表符号与界面脱节。
+ */
+
+/** 主题提供的基础令牌；派生令牌见 app.css */
 export interface ThemeVars {
-  '--bg': string;
-  '--bg-panel': string;
-  '--bg-sidebar': string;
-  '--bg-hover': string;
-  '--bg-active': string;
-  '--border': string;
-  '--text': string;
-  '--text-dim': string;
+  /** 侧栏（最沉的一层，像桌面） */
+  '--desk': string;
+  /** 顶栏、工具条、面板 */
+  '--chrome': string;
+  /** 纸面之外的桌面（正文栏留白处） */
+  '--canvas': string;
+  /** 笺纸：正文所在的面 */
+  '--paper': string;
+  /** 发丝线 */
+  '--line': string;
+  /** 需要强调的分隔线 */
+  '--line-strong': string;
+  /** 墨：正文 */
+  '--ink': string;
+  /** 次要文字 */
+  '--ink-2': string;
+  /** 弱化文字、占位符 */
+  '--ink-3': string;
+  /** 强调色（朱印、选中、链接） */
   '--accent': string;
+  /** 压在强调色上的文字 */
+  '--accent-ink': string;
   '--danger': string;
+  '--ok': string;
+  /** 阴影基色（浅色偏暖、深色纯黑），阴影层级由它派生 */
+  '--shadow': string;
   '--color-nord8': string;
   '--color-nord10': string;
   '--color-gray-50': string;
@@ -24,191 +54,288 @@ export interface ThemeVars {
 export interface Theme {
   id: string;
   name: string;
+  /** 一句话气质描述，显示在主题选择器里 */
+  blurb: string;
   light: ThemeVars;
   dark: ThemeVars;
 }
 
-const warmPaperLight: ThemeVars = {
-  '--bg': '#faf9f7',
-  '--bg-panel': '#f4f2ee',
-  '--bg-sidebar': '#efece6',
-  '--bg-hover': 'rgba(0, 0, 0, 0.055)',
-  '--bg-active': 'rgba(0, 0, 0, 0.09)',
-  '--border': '#e3dfd7',
-  '--text': '#2f2b26',
-  '--text-dim': '#8a8378',
-  '--accent': '#b4753f',
-  '--danger': '#c0392b',
-  '--color-nord8': '#88c0d0',
-  '--color-nord10': '#5e81ac',
-  '--color-gray-50': '#fafaf9',
-  '--color-gray-100': '#f5f5f4',
-  '--color-gray-200': '#e7e5e4',
-  '--color-gray-600': '#78716c',
-  '--color-gray-700': '#57534e',
-  '--color-gray-800': '#292524',
-  '--color-gray-900': '#1c1917',
+/** 一套色板：只写基础色，其余由 `toVars` 补齐 */
+interface Palette {
+  desk: string;
+  chrome: string;
+  canvas: string;
+  paper: string;
+  line: string;
+  lineStrong: string;
+  ink: string;
+  ink2: string;
+  ink3: string;
+  accent: string;
+  accentInk: string;
+  danger: string;
+  ok: string;
+  shadow: string;
+  /** nord 的两个强调色：引用竖线 / 代码 / 列表符号 */
+  nord8: string;
+  nord10: string;
+}
+
+function toVars(p: Palette): ThemeVars {
+  return {
+    '--desk': p.desk,
+    '--chrome': p.chrome,
+    '--canvas': p.canvas,
+    '--paper': p.paper,
+    '--line': p.line,
+    '--line-strong': p.lineStrong,
+    '--ink': p.ink,
+    '--ink-2': p.ink2,
+    '--ink-3': p.ink3,
+    '--accent': p.accent,
+    '--accent-ink': p.accentInk,
+    '--danger': p.danger,
+    '--ok': p.ok,
+    '--shadow': p.shadow,
+    '--color-nord8': p.nord8,
+    '--color-nord10': p.nord10,
+    // 灰阶按「由浅到深」的语义映射到同一套色板，深色模式自然反转
+    '--color-gray-50': p.canvas,
+    '--color-gray-100': p.chrome,
+    '--color-gray-200': p.line,
+    '--color-gray-600': p.ink3,
+    '--color-gray-700': p.ink2,
+    '--color-gray-800': p.ink,
+    '--color-gray-900': p.ink,
+  };
+}
+
+const warmPaper: Palette = {
+  desk: '#e8e3d9',
+  chrome: '#f1ede5',
+  canvas: '#f5f1ea',
+  paper: '#fffdf8',
+  line: '#e1dbd0',
+  lineStrong: '#d0c8ba',
+  ink: '#221f1b',
+  ink2: '#5a5349',
+  ink3: '#8c8478',
+  accent: '#a8632f',
+  accentInk: '#ffffff',
+  danger: '#c0392b',
+  ok: '#4f8a5b',
+  shadow: 'rgba(70, 48, 22, 0.14)',
+  nord8: '#88c0d0',
+  nord10: '#a8632f',
 };
 
-const warmPaperDark: ThemeVars = {
-  '--bg': '#1e1c19',
-  '--bg-panel': '#242220',
-  '--bg-sidebar': '#2a2825',
-  '--bg-hover': 'rgba(255, 255, 255, 0.06)',
-  '--bg-active': 'rgba(255, 255, 255, 0.1)',
-  '--border': '#3a3733',
-  '--text': '#e8e2d8',
-  '--text-dim': '#928a7c',
-  '--accent': '#d99a63',
-  '--danger': '#e06c5d',
-  '--color-nord8': '#88c0d0',
-  '--color-nord10': '#88c0d0',
-  '--color-gray-50': '#292625',
-  '--color-gray-100': '#242220',
-  '--color-gray-200': '#3a3733',
-  '--color-gray-600': '#a8a29e',
-  '--color-gray-700': '#c8c2ba',
-  '--color-gray-800': '#e8e2d8',
-  '--color-gray-900': '#f5f3ef',
+const warmPaperDark: Palette = {
+  desk: '#141311',
+  chrome: '#1a1917',
+  canvas: '#0f0e0d',
+  paper: '#1b1a18',
+  line: '#2a2724',
+  lineStrong: '#3a3631',
+  ink: '#ece6dc',
+  ink2: '#b2a99c',
+  ink3: '#7d7569',
+  accent: '#d9975f',
+  accentInk: '#1c1410',
+  danger: '#e0695c',
+  ok: '#6fa878',
+  shadow: 'rgba(0, 0, 0, 0.55)',
+  nord8: '#88c0d0',
+  nord10: '#d9975f',
 };
 
-const indigoLight: ThemeVars = {
-  '--bg': '#f7f8fb',
-  '--bg-panel': '#f0f2f7',
-  '--bg-sidebar': '#e9ecf4',
-  '--bg-hover': 'rgba(60, 80, 140, 0.07)',
-  '--bg-active': 'rgba(60, 80, 140, 0.12)',
-  '--border': '#dde2ec',
-  '--text': '#262a35',
-  '--text-dim': '#7d8496',
-  '--accent': '#4f6d9e',
-  '--danger': '#c0392b',
-  '--color-nord8': '#81a1c1',
-  '--color-nord10': '#4f6d9e',
-  '--color-gray-50': '#f8fafc',
-  '--color-gray-100': '#f1f5f9',
-  '--color-gray-200': '#e2e8f0',
-  '--color-gray-600': '#64748b',
-  '--color-gray-700': '#334155',
-  '--color-gray-800': '#1e293b',
-  '--color-gray-900': '#0f172a',
+const bamboo: Palette = {
+  desk: '#e3eae1',
+  chrome: '#ecf1e9',
+  canvas: '#f1f5ee',
+  paper: '#fdfffa',
+  line: '#d7e1d3',
+  lineStrong: '#c1cfbc',
+  ink: '#1e2921',
+  ink2: '#4e5e51',
+  ink3: '#7e8e81',
+  accent: '#4c8656',
+  accentInk: '#ffffff',
+  danger: '#c0392b',
+  ok: '#4c8656',
+  shadow: 'rgba(28, 60, 34, 0.14)',
+  nord8: '#8fbcbb',
+  nord10: '#4c8656',
 };
 
-const indigoDark: ThemeVars = {
-  '--bg': '#171a21',
-  '--bg-panel': '#1d212b',
-  '--bg-sidebar': '#232834',
-  '--bg-hover': 'rgba(150, 170, 220, 0.07)',
-  '--bg-active': 'rgba(150, 170, 220, 0.13)',
-  '--border': '#333a49',
-  '--text': '#dbe2ef',
-  '--text-dim': '#8b93a8',
-  '--accent': '#8aa8d8',
-  '--danger': '#e06c5d',
-  '--color-nord8': '#81a1c1',
-  '--color-nord10': '#81a1c1',
-  '--color-gray-50': '#232834',
-  '--color-gray-100': '#1d212b',
-  '--color-gray-200': '#333a49',
-  '--color-gray-600': '#9aa4bd',
-  '--color-gray-700': '#c3cbe0',
-  '--color-gray-800': '#dbe2ef',
-  '--color-gray-900': '#eef1f8',
+const bambooDark: Palette = {
+  desk: '#111612',
+  chrome: '#161c17',
+  canvas: '#0d110e',
+  paper: '#171e19',
+  line: '#252f27',
+  lineStrong: '#334137',
+  ink: '#e1ebde',
+  ink2: '#a8b8a7',
+  ink3: '#748375',
+  accent: '#86b98a',
+  accentInk: '#0f1a11',
+  danger: '#e0695c',
+  ok: '#86b98a',
+  shadow: 'rgba(0, 0, 0, 0.55)',
+  nord8: '#8fbcbb',
+  nord10: '#86b98a',
 };
 
-const bambooLight: ThemeVars = {
-  '--bg': '#f8faf6',
-  '--bg-panel': '#f1f5ee',
-  '--bg-sidebar': '#ebf1e8',
-  '--bg-hover': 'rgba(60, 110, 70, 0.07)',
-  '--bg-active': 'rgba(60, 110, 70, 0.12)',
-  '--border': '#dfe8db',
-  '--text': '#27302a',
-  '--text-dim': '#7d8a80',
-  '--accent': '#5b8c5a',
-  '--danger': '#c0392b',
-  '--color-nord8': '#8fbcbb',
-  '--color-nord10': '#5b8c5a',
-  '--color-gray-50': '#f8faf6',
-  '--color-gray-100': '#f0f5ec',
-  '--color-gray-200': '#e0e8da',
-  '--color-gray-600': '#6b7a6f',
-  '--color-gray-700': '#4a584e',
-  '--color-gray-800': '#27332b',
-  '--color-gray-900': '#18211c',
+const indigo: Palette = {
+  desk: '#e2e6ee',
+  chrome: '#ebeef5',
+  canvas: '#f1f3f8',
+  paper: '#fcfdff',
+  line: '#d5dbe7',
+  lineStrong: '#bfc8da',
+  ink: '#1c222f',
+  ink2: '#4b556a',
+  ink3: '#7b859b',
+  accent: '#3f63a8',
+  accentInk: '#ffffff',
+  danger: '#c0392b',
+  ok: '#4f8a5b',
+  shadow: 'rgba(28, 44, 80, 0.14)',
+  nord8: '#81a1c1',
+  nord10: '#3f63a8',
 };
 
-const bambooDark: ThemeVars = {
-  '--bg': '#161d18',
-  '--bg-panel': '#1c2520',
-  '--bg-sidebar': '#222d26',
-  '--bg-hover': 'rgba(140, 200, 150, 0.07)',
-  '--bg-active': 'rgba(140, 200, 150, 0.13)',
-  '--border': '#33412f',
-  '--text': '#dbe8d8',
-  '--text-dim': '#8ba088',
-  '--accent': '#8fbe8e',
-  '--danger': '#e06c5d',
-  '--color-nord8': '#8fbcbb',
-  '--color-nord10': '#8fbcbb',
-  '--color-gray-50': '#222d26',
-  '--color-gray-100': '#1c2520',
-  '--color-gray-200': '#33412f',
-  '--color-gray-600': '#9bb29a',
-  '--color-gray-700': '#c2d4be',
-  '--color-gray-800': '#dbe8d8',
-  '--color-gray-900': '#eef5ec',
+const indigoDark: Palette = {
+  desk: '#10131a',
+  chrome: '#151921',
+  canvas: '#0c0e13',
+  paper: '#161a23',
+  line: '#242935',
+  lineStrong: '#333948',
+  ink: '#dee4f0',
+  ink2: '#a3acc1',
+  ink3: '#727b91',
+  accent: '#86a6e0',
+  accentInk: '#0d131f',
+  danger: '#e0695c',
+  ok: '#6fa878',
+  shadow: 'rgba(0, 0, 0, 0.55)',
+  nord8: '#81a1c1',
+  nord10: '#86a6e0',
 };
 
-const inkLight: ThemeVars = {
-  '--bg': '#f6f6f7',
-  '--bg-panel': '#ededef',
-  '--bg-sidebar': '#e7e7ea',
-  '--bg-hover': 'rgba(40, 40, 50, 0.06)',
-  '--bg-active': 'rgba(40, 40, 50, 0.1)',
-  '--border': '#dcDce0',
-  '--text': '#232326',
-  '--text-dim': '#7c7c85',
-  '--accent': '#5a5a68',
-  '--danger': '#c0392b',
-  '--color-nord8': '#7f8ba3',
-  '--color-nord10': '#5a5a68',
-  '--color-gray-50': '#f8f8f9',
-  '--color-gray-100': '#f0f0f2',
-  '--color-gray-200': '#e4e4e8',
-  '--color-gray-600': '#6f6f78',
-  '--color-gray-700': '#4a4a52',
-  '--color-gray-800': '#27272b',
-  '--color-gray-900': '#18181c',
+const ink: Palette = {
+  desk: '#e5e5e7',
+  chrome: '#ededef',
+  canvas: '#f3f3f4',
+  paper: '#ffffff',
+  line: '#dbdbde',
+  lineStrong: '#c5c5c9',
+  ink: '#1e1e21',
+  ink2: '#54545b',
+  ink3: '#84848c',
+  accent: '#55555f',
+  accentInk: '#ffffff',
+  danger: '#c0392b',
+  ok: '#4f8a5b',
+  shadow: 'rgba(18, 18, 28, 0.14)',
+  nord8: '#7f8ba3',
+  nord10: '#55555f',
 };
 
-const inkDark: ThemeVars = {
-  '--bg': '#141417',
-  '--bg-panel': '#1a1a1e',
-  '--bg-sidebar': '#202024',
-  '--bg-hover': 'rgba(255, 255, 255, 0.06)',
-  '--bg-active': 'rgba(255, 255, 255, 0.1)',
-  '--border': '#303036',
-  '--text': '#dcdce2',
-  '--text-dim': '#8a8a94',
-  '--accent': '#a5a5b2',
-  '--danger': '#e06c5d',
-  '--color-nord8': '#9aa3b8',
-  '--color-nord10': '#9aa3b8',
-  '--color-gray-50': '#202024',
-  '--color-gray-100': '#1a1a1e',
-  '--color-gray-200': '#303036',
-  '--color-gray-600': '#9c9ca6',
-  '--color-gray-700': '#c4c4cd',
-  '--color-gray-800': '#dcdce2',
-  '--color-gray-900': '#eff0f4',
+const inkDark: Palette = {
+  desk: '#111112',
+  chrome: '#161617',
+  canvas: '#0d0d0e',
+  paper: '#19191b',
+  line: '#27272a',
+  lineStrong: '#37373b',
+  ink: '#e3e3e7',
+  ink2: '#a8a8b0',
+  ink3: '#77777f',
+  accent: '#a7a7b4',
+  accentInk: '#141416',
+  danger: '#e0695c',
+  ok: '#6fa878',
+  shadow: 'rgba(0, 0, 0, 0.55)',
+  nord8: '#9aa3b8',
+  nord10: '#a7a7b4',
+};
+
+const cinnabar: Palette = {
+  desk: '#ebe2de',
+  chrome: '#f3ece8',
+  canvas: '#f6f0ed',
+  paper: '#fffbfa',
+  line: '#e5d8d2',
+  lineStrong: '#d4c2ba',
+  ink: '#231b19',
+  ink2: '#5d4e49',
+  ink3: '#8e7e78',
+  accent: '#c04a2c',
+  accentInk: '#ffffff',
+  danger: '#a82a45',
+  ok: '#4f8a5b',
+  shadow: 'rgba(80, 30, 20, 0.14)',
+  nord8: '#d08770',
+  nord10: '#c04a2c',
+};
+
+const cinnabarDark: Palette = {
+  desk: '#161110',
+  chrome: '#1c1615',
+  canvas: '#110d0c',
+  paper: '#1e1817',
+  line: '#2d2321',
+  lineStrong: '#3c2f2c',
+  ink: '#eee2dd',
+  ink2: '#b7a69f',
+  ink3: '#82716b',
+  accent: '#e0705a',
+  accentInk: '#1f1210',
+  danger: '#d95c74',
+  ok: '#6fa878',
+  shadow: 'rgba(0, 0, 0, 0.55)',
+  nord8: '#d08770',
+  nord10: '#e0705a',
 };
 
 export const THEMES: Theme[] = [
-  { id: 'warm-paper', name: '暖纸', light: warmPaperLight, dark: warmPaperDark },
-  { id: 'indigo', name: '黛蓝', light: indigoLight, dark: indigoDark },
-  { id: 'bamboo', name: '竹青', light: bambooLight, dark: bambooDark },
-  { id: 'ink', name: '墨韵', light: inkLight, dark: inkDark },
+  {
+    id: 'warm-paper',
+    name: '暖纸',
+    blurb: '赭石与米白',
+    light: toVars(warmPaper),
+    dark: toVars(warmPaperDark),
+  },
+  {
+    id: 'bamboo',
+    name: '竹青',
+    blurb: '青竹与雾白',
+    light: toVars(bamboo),
+    dark: toVars(bambooDark),
+  },
+  {
+    id: 'indigo',
+    name: '黛蓝',
+    blurb: '靛蓝与霜白',
+    light: toVars(indigo),
+    dark: toVars(indigoDark),
+  },
+  {
+    id: 'ink',
+    name: '墨韵',
+    blurb: '无彩的灰阶',
+    light: toVars(ink),
+    dark: toVars(inkDark),
+  },
+  {
+    id: 'cinnabar',
+    name: '朱砂',
+    blurb: '印泥红与宣纸',
+    light: toVars(cinnabar),
+    dark: toVars(cinnabarDark),
+  },
 ];
 
 export function themeById(id: string): Theme {

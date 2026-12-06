@@ -5,6 +5,7 @@
   import { nextColor } from '../lib/colors';
   import type { NoteMeta } from '../lib/types';
   import ColorPicker from './ColorPicker.svelte';
+  import Icon from './Icon.svelte';
 
   interface Props {
     renameTarget: { boxId: string; noteId: string } | null;
@@ -15,7 +16,10 @@
   let editing = $state<{ boxId: string; noteId: string } | null>(null);
   let editText = $state('');
   let colorFor = $state<{ boxId: string; noteId: string } | null>(null);
+  /** 调色盘弹出位置：贴着被点的那颗色点，而不是永远停在标签栏最左 */
+  let anchorX = $state(0);
   let titleInput: HTMLInputElement | undefined = $state();
+  let barEl: HTMLDivElement | undefined = $state();
 
   /**
    * 花笺元信息的响应式索引。
@@ -113,23 +117,42 @@
     if (target) void changeColor(target.boxId, target.noteId, c);
   }
 
-  function openColorPicker(boxId: string, noteId: string): void {
+  function openColorPicker(e: MouseEvent, boxId: string, noteId: string): void {
     if (!noteOf(boxId, noteId)) return;
+    const dot = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const bar = barEl?.getBoundingClientRect();
+    anchorX = bar ? Math.max(0, dot.left - bar.left - 40) : 0;
     colorFor = { boxId, noteId };
+  }
+
+  function onTabKey(e: KeyboardEvent, t: { boxId: string; noteId: string }): void {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openNote(t.boxId, t.noteId);
+    }
   }
 </script>
 
-<div class="tabbar">
+<div class="tabbar" bind:this={barEl}>
   <div class="tabs">
     {#each $tabs as t (t.boxId + t.noteId)}
       {@const isActive = $activeTab?.boxId === t.boxId && $activeTab?.noteId === t.noteId}
       {@const isEditing = editing?.boxId === t.boxId && editing?.noteId === t.noteId}
       {@const note = noteOf(t.boxId, t.noteId)}
       <div
-        class="tab {isActive ? 'active' : ''}"
+        class="tab"
+        class:active={isActive}
         role="button"
-        tabindex="-1"
+        tabindex="0"
+        aria-current={isActive ? 'page' : undefined}
         onclick={() => openNote(t.boxId, t.noteId)}
+        onkeydown={(e) => onTabKey(e, t)}
+        ondblclick={(e) => {
+          if ((e.target as HTMLElement).closest('button')) return;
+          editing = { boxId: t.boxId, noteId: t.noteId };
+          editText = note?.title ?? '';
+        }}
       >
         <button
           class="dot-btn"
@@ -138,7 +161,7 @@
           aria-label="修改花笺颜色"
           onclick={(e) => {
             e.stopPropagation();
-            openColorPicker(t.boxId, t.noteId);
+            openColorPicker(e, t.boxId, t.noteId);
           }}
         >
           <span class="tabs-dot" style="background:{note?.color || '#888'}"></span>
@@ -158,36 +181,45 @@
             onblur={() => void commitRename()}
           />
         {:else}
-          <span
-            class="tab-title"
-            ondblclick={() => {
-              editing = { boxId: t.boxId, noteId: t.noteId };
-              editText = note?.title ?? '';
-            }}
-          >{note?.title || '未命名花笺'}</span>
+          <span class="tab-title">{note?.title || '未命名花笺'}</span>
         {/if}
         <button
           class="icon-btn tab-close"
+          type="button"
           title="关闭"
+          aria-label="关闭标签"
           onclick={(e) => {
             e.stopPropagation();
             closeCurrentTab(t);
           }}
-        >×</button>
+        >
+          <Icon name="close" size={13} />
+        </button>
       </div>
     {/each}
     {#if $activeTab}
       <button
         class="icon-btn new-tab"
+        type="button"
         title="新建花笺"
+        aria-label="新建花笺"
         onclick={() => void newNote()}
-      >＋</button>
+      >
+        <Icon name="plus" size={15} />
+      </button>
     {/if}
   </div>
 
   {#if colorFor}
-    <div class="color-mask" role="presentation" onclick={() => (colorFor = null)}></div>
-    <ColorPicker onPick={pickColor} onClose={() => (colorFor = null)} />
+    <button
+      type="button"
+      class="pop-mask"
+      aria-label="关闭调色盘"
+      onclick={() => (colorFor = null)}
+    ></button>
+    <div class="pop-anchor" style="left:{anchorX}px">
+      <ColorPicker onPick={pickColor} onClose={() => (colorFor = null)} />
+    </div>
   {/if}
 </div>
 
@@ -195,43 +227,49 @@
   .tabbar {
     position: relative;
     display: flex;
-    align-items: stretch;
-    height: 38px;
-    background: var(--bg-panel);
-    border-bottom: 1px solid var(--border);
-    flex: none;
+    align-items: center;
+    height: 100%;
+    min-width: 0;
+    flex: 1;
   }
   .tabs {
     display: flex;
-    align-items: stretch;
+    align-items: center;
+    gap: 2px;
     overflow-x: auto;
     flex: 1;
     min-width: 0;
-    scrollbar-width: thin;
+    padding: 0 8px;
+    scrollbar-width: none;
   }
   .tabs::-webkit-scrollbar {
-    height: 4px;
+    height: 0;
   }
   .tab {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 6px 0 8px;
-    border-right: 1px solid var(--border);
-    color: var(--text-dim);
+    gap: 6px;
+    height: 30px;
+    padding: 0 4px 0 8px;
+    border-radius: var(--r-sm);
+    color: var(--ink-2);
     cursor: pointer;
-    max-width: 220px;
+    max-width: 210px;
     white-space: nowrap;
     user-select: none;
-    position: relative;
+    flex: none;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
   }
   .tab:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
+    color: var(--ink);
   }
+  /* 选中的标签是顶栏上唯一「浮起来」的一片纸 */
   .tab.active {
-    background: var(--bg);
-    color: var(--text);
-    box-shadow: inset 0 2px 0 var(--accent);
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line);
   }
   /* 圆点是「改颜色」的入口：单独包一层按钮，点击不会触发切换标签 */
   .dot-btn {
@@ -241,48 +279,57 @@
     flex: none;
     width: 16px;
     height: 16px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    cursor: pointer;
     border-radius: 50%;
   }
   .dot-btn:hover .tabs-dot {
-    transform: scale(1.25);
+    transform: scale(1.3);
   }
   .tabs-dot {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-    transition: transform 0.1s;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+    transition: transform var(--dur) var(--ease);
   }
   .tab-title {
     overflow: hidden;
     text-overflow: ellipsis;
+    font-size: 13px;
   }
   .tab-title-input {
     border: 1px solid var(--accent);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--text);
+    border-radius: var(--r-xs);
+    background: var(--paper);
+    color: var(--ink);
     outline: none;
-    padding: 2px 6px;
+    padding: 1px 6px;
     font-size: 13px;
-    width: 140px;
+    width: 136px;
   }
   .tab-close {
     width: 20px;
     height: 20px;
-    font-size: 14px;
+    opacity: 0;
+    transition: opacity var(--dur) var(--ease), background var(--dur) var(--ease);
+  }
+  .tab:hover .tab-close,
+  .tab.active .tab-close,
+  .tab-close:focus-visible {
+    opacity: 1;
   }
   .new-tab {
-    margin: 5px 8px;
-    align-self: center;
+    flex: none;
+    margin-left: 2px;
   }
-  .color-mask {
+  .pop-mask {
     position: fixed;
     inset: 0;
     z-index: 49;
+    cursor: default;
+  }
+  .pop-anchor {
+    position: absolute;
+    top: calc(100% + 6px);
+    z-index: 50;
   }
 </style>

@@ -7,7 +7,8 @@
   import EditorPane from './components/EditorPane.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import NewBoxModal from './components/NewBoxModal.svelte';
-  import ThemePicker from './components/ThemePicker.svelte';
+  import SettingsMenu from './components/SettingsMenu.svelte';
+  import Icon from './components/Icon.svelte';
   import { api, errMsg } from './lib/api';
   import {
     boxes,
@@ -18,9 +19,10 @@
     statusMsg,
     toggleBox,
     widthMode,
+    wordCountRule,
   } from './lib/stores';
   import { themeById } from './lib/themes';
-  import type { WidthMode } from './lib/types';
+  import type { WidthMode, WordCountRule } from './lib/types';
 
   const win = getCurrentWindow();
 
@@ -29,7 +31,7 @@
   let isFullscreen = $state(false);
   let themeId = $state('warm-paper');
   let isDark = $state(false);
-  let showThemes = $state(false);
+  let showSettings = $state(false);
   let renameTarget = $state<{ boxId: string; noteId: string } | null>(null);
   let drag = $state(false);
 
@@ -81,6 +83,11 @@
     themeId = id;
     applyTheme(id, isDark);
     persistAppearance();
+  }
+
+  function pickWordCountRule(rule: WordCountRule): void {
+    wordCountRule.set(rule);
+    void api.setWordCountRule(rule).catch((e: unknown) => showHint(`设置保存失败：${errMsg(e)}`));
   }
 
   function requestRename(boxId: string, noteId: string): void {
@@ -201,6 +208,7 @@
         sidebarW = s.sidebar_width || 300;
         // 旧配置可能残留已删除的 narrow 等值，非 full 一律按默认靠左 75% 处理
         widthMode.set(s.width_mode === 'full' ? 'full' : 'left75');
+        wordCountRule.set(s.word_count_rule === 'word2' ? 'word2' : 'char');
         saved = s.boxes;
         applyTheme(themeId, isDark);
       } catch (e) {
@@ -299,6 +307,87 @@
 </script>
 
 <div class="app">
+  <!-- 顶栏横贯整个窗口：品牌、标签、窗口控制各占一段，状态栏在最底下同样横贯 -->
+  <header class="topbar">
+    <TabBar {renameTarget} onRenameDone={renameDone} />
+
+    <div class="win-controls">
+      <button
+        class="icon-btn"
+        class:on={showSettings}
+        type="button"
+        title="设置"
+        aria-label="设置"
+        aria-pressed={showSettings}
+        onclick={() => (showSettings = !showSettings)}
+      >
+        <Icon name="settings" />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title="切换正文宽度（靠左 75% / 铺满）"
+        aria-label="切换正文宽度"
+        onclick={cycleWidth}
+      >
+        <svg class="width-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <rect class="frame" x="3" y="6" width="18" height="12" rx="2" />
+          {#if $widthMode === 'full'}
+            <rect class="fill" x="5.4" y="8.4" width="13.2" height="7.2" rx="1" />
+          {:else}
+            <rect class="fill" x="5.4" y="8.4" width="9.9" height="7.2" rx="1" />
+          {/if}
+        </svg>
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title={isDark ? '切到浅色' : '切到深色'}
+        aria-label="切换明暗"
+        onclick={toggleTheme}
+      >
+        <Icon name={isDark ? 'sun' : 'moon'} />
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button
+        class="icon-btn"
+        type="button"
+        title="最大化/还原"
+        aria-label="最大化或还原窗口"
+        onclick={() => void toggleMaximize()}
+      >
+        <Icon name="maximize" />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title="全屏 (F11)"
+        aria-label="全屏"
+        onclick={() => void toggleFullscreen()}
+      >
+        <Icon name={isFullscreen ? 'fullscreenExit' : 'fullscreen'} />
+      </button>
+
+      {#if showSettings}
+        <button
+          type="button"
+          class="pop-mask"
+          aria-label="关闭设置"
+          onclick={() => (showSettings = false)}
+        ></button>
+        <div class="pop-anchor">
+          <SettingsMenu
+            theme={themeId}
+            rule={$wordCountRule}
+            onPickTheme={pickTheme}
+            onPickRule={pickWordCountRule}
+            onClose={() => (showSettings = false)}
+          />
+        </div>
+      {/if}
+    </div>
+  </header>
+
   <div class="main">
     <aside class="sidebar-outer" style="width:{sidebarW}px">
       <Sidebar
@@ -319,51 +408,15 @@
       onpointercancel={endDrag}
     ></div>
     <section class="editor-area" data-width-mode={$widthMode}>
-      <div class="header-row">
-        <TabBar {renameTarget} onRenameDone={renameDone} />
-        <div class="win-controls">
-          <button
-            class="icon-btn"
-            title="切换正文宽度（靠左 75% / 铺满）"
-            aria-label="切换正文宽度"
-            onclick={cycleWidth}
-          >
-            <svg class="width-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <rect class="frame" x="3" y="6" width="18" height="12" rx="2" />
-              {#if $widthMode === 'full'}
-                <rect class="fill" x="5.4" y="8.4" width="13.2" height="7.2" rx="1" />
-              {:else}
-                <rect class="fill" x="5.4" y="8.4" width="9.9" height="7.2" rx="1" />
-              {/if}
-            </svg>
-          </button>
-          <button class="icon-btn" title="界面样式" onclick={() => (showThemes = !showThemes)}>◑</button>
-          <button class="icon-btn" title="主题切换" onclick={toggleTheme}>◐</button>
-          <button
-            class="icon-btn"
-            title="最大化/还原"
-            onclick={() => void toggleMaximize()}
-          >▢</button>
-          <button
-            class="icon-btn"
-            title="全屏 (F11)"
-            onclick={() => void toggleFullscreen()}
-          >{isFullscreen ? '⤡' : '⛶'}</button>
-        </div>
-      </div>
       <EditorPane />
-      <StatusBar />
     </section>
   </div>
+
+  <StatusBar />
 </div>
 
 {#if showNewBox}
   <NewBoxModal onClose={() => (showNewBox = false)} />
-{/if}
-
-{#if showThemes}
-  <div class="picker-mask" role="button" tabindex="-1" onclick={() => (showThemes = false)}></div>
-  <ThemePicker current={themeId} onPick={pickTheme} onClose={() => (showThemes = false)} />
 {/if}
 
 <style>
@@ -371,7 +424,30 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    background: var(--bg);
+    background: var(--canvas);
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 8px;
+    background: var(--chrome);
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .win-controls {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .sep {
+    width: 1px;
+    height: 16px;
+    margin: 0 4px;
+    background: var(--line);
   }
   .main {
     display: flex;
@@ -382,13 +458,15 @@
     flex: none;
     min-width: 180px;
     overflow: hidden;
+    background: var(--desk);
+    border-right: 1px solid var(--line);
   }
   .resizer {
     width: 4px;
     cursor: col-resize;
     background: transparent;
     flex: none;
-    transition: background 0.1s;
+    transition: background var(--dur) var(--ease);
     margin-left: -2px;
     z-index: 10;
     touch-action: none;
@@ -402,45 +480,24 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    /* 正文栏宽与水平内缩量；内缩量同时用于工具栏/状态栏，保证左缘对齐 */
-    --editor-inset: clamp(16px, 2.4vw, 44px);
-    /* 靠左 75%：正文占可用宽度的 75%，右边留白，不居中；工具栏/状态栏不随此变化 */
-    --editor-col-align: flex-start;
-    --editor-col-fill: 75%;
-    /* 正文栏左外边距；两种模式均为 0（贴左），变量为将来可能的居中窄栏模式预留 */
-    --editor-col-margin-left: 0;
+    /* 纸面列的宽度：由 EditorPane 的 .paper-col 消费 */
+    --paper-fill: 75%;
   }
   /* 铺满：正文用满侧栏以外的全部宽度 */
   .editor-area[data-width-mode='full'] {
-    --editor-col-max: none;
-    --editor-col-align: flex-start;
-    --editor-col-fill: 100%;
-    --editor-col-margin-left: 0;
+    --paper-fill: 100%;
   }
-  .header-row {
-    display: flex;
-    flex: none;
-    align-items: stretch;
-  }
-  .header-row :global(.tabbar) {
-    flex: 1;
-    min-width: 0;
-  }
-  .win-controls {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 0 8px;
-    background: var(--bg-panel);
-    border-bottom: 1px solid var(--border);
-    border-left: 1px solid var(--border);
-    flex: none;
-    position: relative;
-  }
-  .picker-mask {
+  .pop-mask {
     position: fixed;
     inset: 0;
     z-index: 55;
+    cursor: default;
+  }
+  .pop-anchor {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 60;
   }
   /* ---- 正文宽度切换：外框 + 当前正文列的示意 ---- */
   .width-icon {

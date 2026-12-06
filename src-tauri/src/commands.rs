@@ -9,7 +9,10 @@ use tauri::{Emitter, Manager, State};
 use crate::box_store::BoxStore;
 use crate::models::{BoxInfo, NoteMeta, SnapshotMeta};
 use crate::paths;
-use crate::settings::{self, AppSettings, AppState, WIDTH_MODE_FULL, WIDTH_MODE_LEFT75};
+use crate::settings::{
+    self, AppSettings, AppState, WIDTH_MODE_FULL, WIDTH_MODE_LEFT75, WORD_COUNT_CHAR,
+    WORD_COUNT_WORD2,
+};
 use crate::FlushAck;
 
 /// 一次性启动提示（迁移成功/失败），`get_startup_notice` 读取后清空。
@@ -308,6 +311,24 @@ pub fn set_appearance(
         });
         // 迁移完成后不再保留旧字段
         s.settings.full_width = None;
+    }
+    save_settings(&app, &app_state);
+    Ok(())
+}
+
+/// 保存字数统计规则（char / word2），未知值回落到默认
+#[tauri::command]
+pub fn set_word_count_rule(
+    app: tauri::AppHandle,
+    app_state: State<Mutex<AppState>>,
+    rule: String,
+) -> Result<(), String> {
+    if let Ok(mut s) = app_state.lock() {
+        s.settings.word_count_rule = if rule == WORD_COUNT_WORD2 {
+            WORD_COUNT_WORD2.into()
+        } else {
+            WORD_COUNT_CHAR.into()
+        };
     }
     save_settings(&app, &app_state);
     Ok(())

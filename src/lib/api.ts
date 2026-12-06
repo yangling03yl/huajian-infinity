@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AppSettings, BoxInfo, NoteMeta, SnapshotMeta } from './types';
+import type { AppSettings, BoxInfo, NoteMeta, SnapshotMeta, WordCountRule } from './types';
 
 export function errMsg(e: unknown): string {
   if (typeof e === 'string') return e;
@@ -44,6 +44,7 @@ export const api = {
   getSettings: () => invoke<AppSettings>('get_settings'),
   setAppearance: (theme: string, dark: boolean, sidebarWidth: number, widthMode: string) =>
     invoke<void>('set_appearance', { theme, dark, sidebarWidth, widthMode }),
+  setWordCountRule: (rule: WordCountRule) => invoke<void>('set_word_count_rule', { rule }),
   reorderBoxes: (order: string[]) => invoke<void>('reorder_boxes', { order }),
   getStartupHx: () => invoke<string | null>('get_startup_hx'),
   /** 一次性启动提示（数据迁移成功/失败）；后端读取后即清空 */

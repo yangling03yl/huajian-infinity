@@ -1,9 +1,29 @@
 <script lang="ts">
   import type { BoxInfo, NoteMeta } from '../lib/types';
-  import { activeTab, noteById, openNote, removeBoxUI, removeNoteUI, refreshNotes, reorderNotesUI, replaceBoxInfo, showHint, toggleBox } from '../lib/stores';
+  import {
+    activeTab,
+    openNote,
+    removeBoxUI,
+    removeNoteUI,
+    refreshNotes,
+    reorderNotesUI,
+    replaceBoxInfo,
+    showHint,
+    toggleBox,
+  } from '../lib/stores';
   import { api, errMsg } from '../lib/api';
   import { nextColor } from '../lib/colors';
-  import { claimDrag, clickSuppressed, makeGhost, nudgeScrollContainer, positionGhost, releaseDrag, removeGhost } from '../lib/dnd';
+  import {
+    claimDrag,
+    clickSuppressed,
+    makeGhost,
+    nudgeScrollContainer,
+    positionGhost,
+    releaseDrag,
+    removeGhost,
+  } from '../lib/dnd';
+  import Icon from './Icon.svelte';
+  import Modal from './Modal.svelte';
 
   interface Props {
     box: BoxInfo;
@@ -13,10 +33,14 @@
   }
   let { box, expanded, notes, onRenameRequest }: Props = $props();
 
-  const activeKey = $derived(($activeTab ? `${$activeTab.boxId}/${$activeTab.noteId}` : null));
+  const activeKey = $derived($activeTab ? `${$activeTab.boxId}/${$activeTab.noteId}` : null);
 
   let busy = $state(false);
   let confirmDelete = $state<string | null>(null);
+  /** 待删除花笺（响应式：改名后弹窗里的名字要跟着变） */
+  const pendingNote = $derived(
+    confirmDelete ? (notes.find((n) => n.id === confirmDelete) ?? null) : null,
+  );
   /** 花笺排序拖拽：拖拽源 + 悬停目标行与插入位置（上缘/下缘） */
   let dragNoteId = $state<string | null>(null);
   let dropTarget = $state<{ id: string; pos: 'above' | 'below' } | null>(null);
@@ -101,6 +125,15 @@
     }
   }
 
+  /** 键盘操作：只有焦点落在行本身时才响应，行内按钮的按键不冒泡到这里 */
+  function onRowKey(e: KeyboardEvent, act: () => void): void {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      act();
+    }
+  }
+
   // ---- 侧边栏花笺拖拽排序（指针事件自实现，仅限同一花匣内；Windows WebView2
   // 在 dragDropEnabled 下禁用 HTML5 DnD，故不能用 draggable 原生拖拽） ----
 
@@ -109,7 +142,9 @@
     if ((e.target as HTMLElement).closest('button')) return; // 行内按钮不发起拖拽
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    } catch { /* 捕获失败不影响后续流程 */ }
+    } catch {
+      /* 捕获失败不影响后续流程 */
+    }
     pending = { note, startX: e.clientX, startY: e.clientY };
   }
 
@@ -238,14 +273,20 @@
   <div
     class="box-head"
     role="button"
-    tabindex="-1"
-    onclick={() => { if (!clickSuppressed()) toggleBox(box.id); }}
+    tabindex="0"
+    aria-expanded={expanded}
+    onclick={(e) => {
+      // 行内按钮（重命名/新建/保存/关闭）自己处理点击，不折叠花匣
+      if ((e.target as HTMLElement).closest('.actions')) return;
+      if (!clickSuppressed()) toggleBox(box.id);
+    }}
+    onkeydown={(e) => onRowKey(e, () => toggleBox(box.id))}
     ondblclick={(e) => {
       // 只认双击花匣名：双击箭头/计数等区域仍按折叠处理
       if ((e.target as HTMLElement).closest('.box-name')) startRenameBox();
     }}
   >
-    <span class="caret {expanded ? 'open' : ''}">▸</span>
+    <span class="caret" class:open={expanded}><Icon name="chevronRight" size={13} stroke={2} /></span>
     {#if editingName}
       <input
         bind:this={nameInput}
@@ -263,12 +304,39 @@
     {:else}
       <span class="box-name" title={box.path}>{box.name}</span>
     {/if}
-    <span class="count">{notes.length}</span>
-    <span class="actions" onclick={(e) => e.stopPropagation()}>
-      <button class="icon-btn" title="重命名花匣（改文件名）" onclick={startRenameBox}>✎</button>
-      <button class="icon-btn" title="新建花笺" onclick={createNote}>＋</button>
-      <button class="icon-btn" title="强制保存花匣" onclick={forceSave}>⤓</button>
-      <button class="icon-btn" title="关闭花匣" onclick={close} disabled={busy}>×</button>
+    <span class="chip">{notes.length}</span>
+    <span class="actions">
+      <button
+        class="icon-btn"
+        type="button"
+        title="重命名花匣（改文件名）"
+        aria-label="重命名花匣"
+        onclick={startRenameBox}
+      >
+        <Icon name="pencil" size={14} />
+      </button>
+      <button class="icon-btn" type="button" title="新建花笺" aria-label="新建花笺" onclick={createNote}>
+        <Icon name="plus" size={15} />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title="强制保存花匣"
+        aria-label="强制保存花匣"
+        onclick={forceSave}
+      >
+        <Icon name="save" size={14} />
+      </button>
+      <button
+        class="icon-btn"
+        type="button"
+        title="关闭花匣"
+        aria-label="关闭花匣"
+        onclick={close}
+        disabled={busy}
+      >
+        <Icon name="close" size={14} />
+      </button>
     </span>
   </div>
 
@@ -278,35 +346,41 @@
         <div class="empty">空花匣，点 ＋ 新建花笺</div>
       {:else}
         {#each notes as note (note.id)}
-            {@const key = `${box.id}/${note.id}`}
-            <div
-              class="note-row {activeKey === key ? 'active' : ''}"
-              class:dragging={dragNoteId === note.id}
-              class:drop-above={dropTarget?.id === note.id && dropTarget.pos === 'above'}
-              class:drop-below={dropTarget?.id === note.id && dropTarget.pos === 'below'}
-              role="button"
-              tabindex="-1"
-              data-note-id={note.id}
-              onclick={() => {
-                if (clickSuppressed()) return;
-                openNote(box.id, note.id);
-              }}
-              ondblclick={() => onRenameRequest(box.id, note.id)}
-              onpointerdown={(e) => onNotePointerDown(e, note)}
-            >
-              <span class="dot" style="background:{note.color}"></span>
-              <span class="title" title={note.title}>{note.title || '未命名花笺'}</span>
-              <span class="actions">
-                <button
-                  class="icon-btn tiny"
-                  title="删除花笺"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    confirmDelete = note.id;
-                  }}
-                >🗑</button>
-              </span>
-            </div>
+          {@const key = `${box.id}/${note.id}`}
+          <div
+            class="note-row"
+            class:active={activeKey === key}
+            class:dragging={dragNoteId === note.id}
+            class:drop-above={dropTarget?.id === note.id && dropTarget.pos === 'above'}
+            class:drop-below={dropTarget?.id === note.id && dropTarget.pos === 'below'}
+            role="button"
+            tabindex="0"
+            data-note-id={note.id}
+            onclick={() => {
+              if (clickSuppressed()) return;
+              openNote(box.id, note.id);
+            }}
+            onkeydown={(e) => onRowKey(e, () => openNote(box.id, note.id))}
+            ondblclick={() => onRenameRequest(box.id, note.id)}
+            onpointerdown={(e) => onNotePointerDown(e, note)}
+          >
+            <span class="dot" style="background:{note.color}"></span>
+            <span class="title" title={note.title}>{note.title || '未命名花笺'}</span>
+            <span class="actions">
+              <button
+                class="icon-btn danger"
+                type="button"
+                title="删除花笺"
+                aria-label="删除花笺"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  confirmDelete = note.id;
+                }}
+              >
+                <Icon name="trash" size={13} />
+              </button>
+            </span>
+          </div>
         {/each}
       {/if}
     </div>
@@ -314,41 +388,44 @@
 </div>
 
 {#if confirmDelete}
-  <div class="modal-mask" onclick={() => (confirmDelete = null)}>
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
-      <h3>删除花笺</h3>
-      <p style="margin:0 0 14px">确定删除「{noteById(box.id, confirmDelete)?.title || '未命名花笺'}」？该操作会从花匣中移除。</p>
-      <div class="modal-actions">
-        <button class="ghost-btn" onclick={() => (confirmDelete = null)}>取消</button>
-        <button class="primary-btn" style="background:var(--danger)" onclick={() => confirmDelete && delNote(confirmDelete)}>删除</button>
-      </div>
-    </div>
-  </div>
+  <Modal title="删除花笺" onClose={() => (confirmDelete = null)}>
+    <p>
+      确定删除「{pendingNote?.title || '未命名花笺'}」？该花笺会从花匣中移除，快照一并删除。
+    </p>
+    {#snippet actions()}
+      <button class="btn ghost" type="button" onclick={() => (confirmDelete = null)}>取消</button>
+      <button
+        class="btn danger"
+        type="button"
+        onclick={() => confirmDelete && delNote(confirmDelete)}
+      >
+        删除
+      </button>
+    {/snippet}
+  </Modal>
 {/if}
 
 <style>
   .box {
-    border-bottom: 1px solid var(--border);
+    margin-bottom: 2px;
   }
   .box-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 34px;
-    padding: 0 8px 0 10px;
+    height: 32px;
+    padding: 0 6px 0 6px;
     cursor: pointer;
-    border-radius: 8px;
-    margin: 2px 4px 0;
+    border-radius: var(--r-sm);
     user-select: none;
   }
   .box-head:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
   }
   .caret {
-    color: var(--text-dim);
-    font-size: 11px;
-    transition: transform 0.12s;
-    width: 12px;
+    display: inline-flex;
+    color: var(--ink-3);
+    transition: transform var(--dur) var(--ease);
     flex: none;
   }
   .caret.open {
@@ -356,6 +433,7 @@
   }
   .box-name {
     font-weight: 600;
+    font-size: 13.5px;
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -366,74 +444,93 @@
   .box-name-input {
     flex: 1;
     min-width: 0;
-    padding: 2px 6px;
+    height: 24px;
+    padding: 0 6px;
     border: 1px solid var(--accent);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--text);
+    border-radius: var(--r-xs);
+    background: var(--paper);
+    color: var(--ink);
     outline: none;
     font: inherit;
     font-weight: 600;
   }
-  .count {
-    color: var(--text-dim);
-    font-size: 12px;
-  }
   .actions {
     display: none;
-    gap: 2px;
+    align-items: center;
+    gap: 1px;
+    flex: none;
   }
-  .box-head:hover .actions {
+  .box-head:hover .actions,
+  .box-head:focus-within .actions {
     display: inline-flex;
   }
+  /* 行内按钮比独立按钮小一号，避免挤掉标题 */
+  .actions :global(.icon-btn) {
+    width: 22px;
+    height: 22px;
+  }
   .notes {
-    padding-bottom: 4px;
+    padding: 1px 0 4px;
   }
   .note-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
-    padding: 0 8px 0 30px;
+    height: 30px;
+    padding: 0 6px 0 24px;
     cursor: pointer;
-    border-radius: 8px;
-    margin: 0 4px;
+    border-radius: var(--r-sm);
     user-select: none;
     position: relative;
+    color: var(--ink-2);
   }
   .note-row:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
+    color: var(--ink);
   }
   .note-row.active {
-    background: var(--bg-active);
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* 选中行左侧的强调色竖条：与纸面上的朱印呼应 */
+  .note-row.active::before {
+    content: '';
+    position: absolute;
+    left: 8px;
+    top: 7px;
+    bottom: 7px;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--accent);
   }
   .note-row.dragging {
-    opacity: 0.45;
+    opacity: 0.4;
   }
   /* 落点指示线：悬停目标行的上/下缘 */
-  .note-row.drop-above::before,
+  .note-row.drop-above::after,
   .note-row.drop-below::after {
     content: '';
     position: absolute;
-    left: 6px;
+    left: 8px;
     right: 6px;
     height: 2px;
-    border-radius: 1px;
+    border-radius: 2px;
     background: var(--accent);
     pointer-events: none;
   }
-  .note-row.drop-above::before {
+  .note-row.drop-above::after {
     top: -1px;
   }
   .note-row.drop-below::after {
     bottom: -1px;
   }
   .dot {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     flex: none;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
   }
   .title {
     flex: 1;
@@ -441,21 +538,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 13px;
   }
   .note-row .actions {
     display: none;
   }
-  .note-row:hover .actions {
+  .note-row:hover .actions,
+  .note-row:focus-within .actions {
     display: inline-flex;
   }
-  .icon-btn.tiny {
-    width: 20px;
-    height: 20px;
-    font-size: 12px;
-  }
   .empty {
-    color: var(--text-dim);
+    color: var(--ink-3);
     font-size: 12px;
-    padding: 6px 8px 10px 30px;
+    padding: 4px 8px 8px 24px;
   }
 </style>

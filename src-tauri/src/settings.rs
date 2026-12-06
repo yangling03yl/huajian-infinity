@@ -22,6 +22,9 @@ pub struct AppSettings {
     /// 旧版字段：正文是否铺满。仅用于读取老配置并迁移到 width_mode，不再写出
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_width: Option<bool>,
+    /// 字数统计规则：char（每个字符记 1 字，默认）/ word2（字母数字每 2 个记 1 字）
+    #[serde(default = "default_word_count_rule")]
+    pub word_count_rule: String,
     /// 已打开花匣的有序路径（启动时按此顺序自动打开）
     #[serde(default)]
     pub boxes: Vec<String>,
@@ -31,6 +34,11 @@ pub struct AppSettings {
 pub const WIDTH_MODE_LEFT75: &str = "left75";
 /// 正文宽度模式：铺满窗口
 pub const WIDTH_MODE_FULL: &str = "full";
+
+/// 字数统计规则：汉字、字母、数字、标点各记 1 字（默认）
+pub const WORD_COUNT_CHAR: &str = "char";
+/// 字数统计规则：汉字与标点各记 1 字，字母数字每 2 个记 1 字
+pub const WORD_COUNT_WORD2: &str = "word2";
 
 fn default_theme() -> String {
     "warm-paper".into()
@@ -44,6 +52,10 @@ fn default_width_mode() -> String {
     WIDTH_MODE_LEFT75.into()
 }
 
+fn default_word_count_rule() -> String {
+    WORD_COUNT_CHAR.into()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -52,6 +64,7 @@ impl Default for AppSettings {
             sidebar_width: default_sidebar_width(),
             width_mode: Some(default_width_mode()),
             full_width: None,
+            word_count_rule: default_word_count_rule(),
             boxes: Vec::new(),
         }
     }
@@ -81,6 +94,13 @@ impl AppSettings {
         }
         // 迁移完成后不再保留旧字段
         self.full_width = None;
+        // 未知字数规则（含老配置缺字段）一律回落到默认
+        if !matches!(
+            self.word_count_rule.as_str(),
+            WORD_COUNT_CHAR | WORD_COUNT_WORD2
+        ) {
+            self.word_count_rule = default_word_count_rule();
+        }
         self
     }
 
@@ -281,6 +301,27 @@ mod tests {
         // 未知模式回落到默认
         fs::write(settings_path(&dir), br#"{"width_mode":"wat"}"#).unwrap();
         assert_eq!(load(&settings_path(&dir)).width_mode(), WIDTH_MODE_LEFT75);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 字数统计规则：老配置缺字段或写了未知值都回落到默认，选过的值能读回来
+    #[test]
+    fn word_count_rule_defaults_and_roundtrips() {
+        let dir = std::env::temp_dir().join("huajian_settings_word_count_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(paths::note_dir(&dir)).unwrap();
+
+        fs::write(settings_path(&dir), br#"{"theme":"bamboo"}"#).unwrap();
+        assert_eq!(load(&settings_path(&dir)).word_count_rule, WORD_COUNT_CHAR);
+
+        fs::write(settings_path(&dir), br#"{"word_count_rule":"wat"}"#).unwrap();
+        assert_eq!(load(&settings_path(&dir)).word_count_rule, WORD_COUNT_CHAR);
+
+        let mut s = AppSettings::default();
+        s.word_count_rule = WORD_COUNT_WORD2.into();
+        save(&settings_path(&dir), &s).unwrap();
+        assert_eq!(load(&settings_path(&dir)).word_count_rule, WORD_COUNT_WORD2);
 
         let _ = fs::remove_dir_all(&dir);
     }

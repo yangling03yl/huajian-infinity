@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
-  import { activeTab, boxes, saveState, statusMsg, statusHint, wordCount } from '../lib/stores';
+  import { activeTab, boxes, saveState, statusMsg, statusHint, wordCount, wordCountRule } from '../lib/stores';
 
   /**
    * 直接读 `$boxes` 而不是 `boxById()`：后者内部是 `get(boxes)`，不参与依赖收集，
@@ -15,7 +15,18 @@
   );
   const noteCount = $derived(activeBox?.info.note_count ?? 0);
   const saveText = $derived(
-    $saveState === 'saving' ? '保存中…' : $saveState === 'saved' ? '已保存' : $saveState === 'error' ? '保存失败' : '',
+    $saveState === 'saving'
+      ? '保存中…'
+      : $saveState === 'saved'
+        ? '已保存'
+        : $saveState === 'error'
+          ? '保存失败'
+          : '',
+  );
+  const countTip = $derived(
+    $wordCountRule === 'word2'
+      ? '汉字与标点各计 1，字母数字每 2 个计 1，不含空格换行'
+      : '汉字、字母、数字、标点各计 1，不含空格换行',
   );
 
   let ver = $state('');
@@ -30,57 +41,58 @@
 </script>
 
 <footer class="statusbar">
-  <div class="statusbar-inner">
-    <span class="left" title={activeBox?.info.path}>
+  <span class="left" title={activeBox?.info.path}>
     {#if activeBox}
       <span class="dot" style="background:{activeNote?.color ?? '#888'}"></span>
-      {activeBox.info.name}
+      <span class="name">{activeBox.info.name}</span>
       <span class="dim">· {noteCount} 篇花笺</span>
+    {:else if $boxes.length > 0}
+      <span class="dim">已打开 {$boxes.length} 个花匣</span>
     {:else}
       <span class="dim">未打开花匣</span>
     {/if}
   </span>
+
   <span class="mid">
     {#if $statusHint}
       <span class="hint" title={$statusHint}>{$statusHint}</span>
     {/if}
   </span>
+
   <span class="right">
     {#if $statusMsg}
       <span class="msg" title={$statusMsg}>{$statusMsg}</span>
     {/if}
     {#if $activeTab}
       {#if $wordCount !== null}
-        <span class="count" title="汉字、字母、数字、标点各计 1，不含空格换行">{$wordCount} 字</span>
+        <span class="count" title={countTip}>{$wordCount} 字</span>
       {:else}
-        <span class="count" title="正在载入花笺…">-字</span>
+        <span class="count" title="正在载入花笺…">- 字</span>
       {/if}
     {:else}
-      <span class="count" title="未打开花笺">-字</span>
+      <span class="count" title="未打开花笺">- 字</span>
     {/if}
-    {#if saveText}<span class="save-text {saveText}">{saveText}</span>{/if}
-    <span class="dim">花笺infinity {ver}</span>
-    </span>
-  </div>
+    {#if saveText}
+      <span class="save-text {$saveState}"><i class="save-dot"></i>{saveText}</span>
+    {/if}
+    <span class="dim ver">花笺infinity {ver}</span>
+  </span>
 </footer>
 
 <style>
   .statusbar {
-    height: 26px;
-    font-size: 12px;
-    background: var(--bg-sidebar);
-    border-top: 1px solid var(--border);
-    flex: none;
-    user-select: none;
-  }
-  /* 状态栏固定占满编辑区宽度，不随正文宽度模式变化；左侧内缩仍与正文对齐 */
-  .statusbar-inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 100%;
-    padding: 0 var(--editor-inset, 12px);
-    box-sizing: border-box;
+    gap: 16px;
+    height: 28px;
+    padding: 0 14px;
+    font-size: 12px;
+    background: var(--chrome);
+    border-top: 1px solid var(--line);
+    flex: none;
+    user-select: none;
+    color: var(--ink-2);
   }
   .left {
     display: flex;
@@ -88,17 +100,20 @@
     gap: 6px;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .dot {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     flex: none;
   }
   .dim {
-    color: var(--text-dim);
+    color: var(--ink-3);
   }
   /* 中段：通用状态提示（进度类），无内容时不显示任何东西 */
   .mid {
@@ -114,10 +129,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-dim);
+    color: var(--ink-3);
   }
   .msg {
-    max-width: 300px;
+    max-width: 320px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -126,19 +141,35 @@
   .right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     flex: none;
   }
+  .count {
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
   .save-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--ink-3);
+  }
+  .save-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .save-text.saving {
     color: var(--accent);
   }
-  .count {
-    color: var(--text-dim);
-  }
   .save-text.saved {
-    color: #5b8c5a;
+    color: var(--ok);
   }
   .save-text.error {
     color: var(--danger);
+  }
+  .ver {
+    font-variant-numeric: tabular-nums;
   }
 </style>

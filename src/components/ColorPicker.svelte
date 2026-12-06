@@ -10,13 +10,16 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onClose()} />
 
-<div class="picker" role="menu">
+<!-- 定位由父组件的弹出锚点负责，这里只画内容 -->
+<div class="picker" role="menu" aria-label="花笺颜色">
   <div class="grid">
-    {#each PALETTE as c}
+    {#each PALETTE as c (c)}
       <button
         class="swatch"
+        type="button"
         style="background:{c}"
         title={c}
+        aria-label={c}
         onclick={() => onPick(c)}
       ></button>
     {/each}
@@ -33,48 +36,54 @@
 
 <style>
   .picker {
-    position: absolute;
-    top: 40px;
-    left: 12px;
-    z-index: 50;
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 12px;
+    box-shadow: var(--shadow-3);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    animation: pop-in 140ms var(--ease);
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(6, 24px);
-    gap: 6px;
+    grid-template-columns: repeat(6, 22px);
+    gap: 8px;
   }
   .swatch {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    transition: transform 0.1s;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+    transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
   }
   .swatch:hover {
-    transform: scale(1.15);
+    transform: scale(1.18);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16), 0 0 0 3px var(--accent-soft);
   }
   .custom {
     display: flex;
     align-items: center;
     gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
     font-size: 12px;
-    color: var(--text-dim);
+    color: var(--ink-2);
     cursor: pointer;
   }
   .custom input[type='color'] {
-    width: 30px;
-    height: 24px;
+    width: 26px;
+    height: 22px;
     border: none;
     padding: 0;
     background: none;
     cursor: pointer;
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
   }
 </style>

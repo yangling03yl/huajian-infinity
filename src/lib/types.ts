@@ -28,12 +28,21 @@ export interface Tab {
 /** 正文宽度模式：left75（靠左 75%，默认）/ full（铺满） */
 export type WidthMode = 'left75' | 'full';
 
+/**
+ * 字数统计规则：
+ * char  = 汉字、字母、数字、标点各记 1 字
+ * word2 = 汉字与标点各记 1 字，字母数字每 2 个记 1 字
+ */
+export type WordCountRule = 'char' | 'word2';
+
 export interface AppSettings {
   theme: string;
   dark: boolean;
   sidebar_width: number;
   /** 正文宽度模式 */
   width_mode: WidthMode;
+  /** 字数统计规则 */
+  word_count_rule: WordCountRule;
   /** 已打开花匣的有序路径（启动时按此顺序自动打开） */
   boxes: string[];
 }

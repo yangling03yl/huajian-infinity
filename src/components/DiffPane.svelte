@@ -33,16 +33,32 @@
   }
 </script>
 
-<div class="diff-pane">
+<section class="diff-pane">
   <header class="diff-head">
     <div class="meta">
-      <span class="ver">快照 v{meta.version}</span>
-      <span class="label">{meta.label}</span>
+      <span class="ver">v{meta.version}</span>
+      <span class="label" title={meta.label}>{meta.label}</span>
       <span class="time">{fmtTime(meta.created_at)}</span>
     </div>
-    <div class="tabs">
-      <button class="tab" class:on={mode === 'diff'} onclick={() => (mode = 'diff')}>差异</button>
-      <button class="tab" class:on={mode === 'preview'} onclick={() => (mode = 'preview')}>快照预览</button>
+    <div class="seg" role="group" aria-label="对比视图">
+      <button
+        class="seg-btn"
+        class:on={mode === 'diff'}
+        type="button"
+        aria-pressed={mode === 'diff'}
+        onclick={() => (mode = 'diff')}
+      >
+        差异
+      </button>
+      <button
+        class="seg-btn"
+        class:on={mode === 'preview'}
+        type="button"
+        aria-pressed={mode === 'preview'}
+        onclick={() => (mode = 'preview')}
+      >
+        快照预览
+      </button>
     </div>
   </header>
 
@@ -78,13 +94,17 @@
 
   <footer class="diff-foot">
     {#if canMerge}
-      <button class="btn primary" title="左侧当前内容即为合并后的正文" onclick={onMerge}>合并（保留左侧修改）</button>
-      <button class="btn" title="放弃左侧修改，恢复为快照 v{meta.version} 的内容" onclick={onDiscard}>放弃修改</button>
+      <button class="btn primary" type="button" title="左侧当前内容即为合并后的正文" onclick={onMerge}>
+        合并（保留左侧修改）
+      </button>
+      <button class="btn" type="button" title="放弃左侧修改，恢复为快照 v{meta.version} 的内容" onclick={onDiscard}>
+        放弃修改
+      </button>
     {:else}
-      <button class="btn" title="关闭对比" onclick={onClose}>关闭对比</button>
+      <button class="btn" type="button" title="关闭对比" onclick={onClose}>关闭对比</button>
     {/if}
   </footer>
-</div>
+</section>
 
 <style>
   .diff-pane {
@@ -94,90 +114,104 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--bg-panel);
-    border-left: 1px solid var(--border);
+    background: var(--chrome);
+    border-left: 1px solid var(--line);
   }
   .diff-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
+    gap: 10px;
+    min-height: 42px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
     flex: none;
   }
   .meta {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     min-width: 0;
     overflow: hidden;
   }
   .ver {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
     color: var(--accent);
+    font-size: 11px;
     font-weight: 700;
-    font-size: 13px;
-    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .label {
-    font-size: 12px;
-    color: var(--text);
+    font-size: 12.5px;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .time {
+    flex: none;
     font-size: 11px;
-    color: var(--text-dim);
+    color: var(--ink-3);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .tabs {
+  /* 分段控件：两档视图切换，选中那档浮成一片小纸 */
+  .seg {
     display: flex;
     gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-sm);
+    background: var(--hover);
     flex: none;
   }
-  .tab {
+  .seg-btn {
+    padding: 3px 10px;
+    border-radius: var(--r-xs);
     font-size: 12px;
-    padding: 2px 10px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    color: var(--text-dim);
-    cursor: pointer;
+    color: var(--ink-3);
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
   }
-  .tab.on {
-    border-color: var(--accent);
-    color: var(--accent);
+  .seg-btn:hover {
+    color: var(--ink);
+  }
+  .seg-btn.on {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--shadow-1);
   }
   .stats {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     padding: 6px 12px;
     font-size: 12px;
-    border-bottom: 1px solid var(--border);
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--line);
     flex: none;
   }
   .stats .add {
-    color: #3f8f4f;
+    color: var(--ok);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .stats .del {
-    color: #c0504d;
+    color: var(--danger);
     font-weight: 600;
-  }
-  .stats .hint {
-    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
   }
   .diff-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
     padding: 8px 0 16px;
-    font-family: ui-monospace, 'Cascadia Mono', 'Noto Sans Mono CJK SC', Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 12.5px;
-    line-height: 1.7;
-    background: var(--bg);
+    line-height: 1.75;
+    background: var(--paper);
+    user-select: text;
   }
   .diff-line {
     display: flex;
@@ -191,101 +225,99 @@
     width: 14px;
     text-align: center;
     user-select: none;
+    color: var(--ink-3);
   }
   .diff-line.add {
-    background: rgba(63, 143, 79, 0.14);
-    color: var(--text);
+    background: color-mix(in srgb, var(--ok) 13%, transparent);
+    color: var(--ink);
   }
   .diff-line.add .sign {
-    color: #3f8f4f;
+    color: var(--ok);
     font-weight: 700;
   }
   .diff-line.del {
-    background: rgba(192, 80, 77, 0.13);
-    color: var(--text);
-    text-decoration: none;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--ink);
   }
   .diff-line.del .sign {
-    color: #c0504d;
+    color: var(--danger);
     font-weight: 700;
   }
   .diff-line.ctx {
-    color: var(--text-dim);
+    color: var(--ink-3);
   }
   .empty {
-    padding: 16px;
-    color: var(--text-dim);
+    padding: 24px;
+    color: var(--ink-3);
     text-align: center;
   }
+  /* 快照预览：与正文同一种纸、同一种衬线，读起来就是「那一版的正文」 */
   .preview-body {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 16px 20px 24px;
-    background: var(--bg);
+    padding: 18px 20px 24px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-editor);
+    font-size: 14.5px;
+    line-height: 1.8;
+    user-select: text;
   }
   .preview-body :global(h1),
   .preview-body :global(h2),
   .preview-body :global(h3) {
-    margin: 0.7em 0 0.4em;
+    margin: 0.8em 0 0.4em;
+    line-height: 1.4;
+  }
+  .preview-body :global(h1) {
+    font-size: 1.5em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--line);
+  }
+  .preview-body :global(h2) {
+    font-size: 1.28em;
   }
   .preview-body :global(p) {
-    margin: 0.35em 0;
+    margin: 0.45em 0;
+  }
+  .preview-body :global(a) {
+    color: var(--accent);
   }
   .preview-body :global(pre) {
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 10px;
+    background: var(--chrome);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 12px 14px;
     overflow: auto;
   }
   .preview-body :global(code) {
-    font-family: ui-monospace, 'Noto Sans Mono CJK SC', Consolas, monospace;
-    font-size: 0.9em;
+    font-family: var(--font-mono);
+    font-size: 0.88em;
   }
   .preview-body :global(blockquote) {
-    border-left: 3px solid var(--border);
-    margin: 0.4em 0;
+    border-left: 2px solid var(--accent-line);
+    margin: 0.6em 0;
     padding-left: 12px;
-    color: var(--text-dim);
+    color: var(--ink-2);
   }
   .preview-body :global(table) {
     border-collapse: collapse;
+    margin: 0.8em 0;
   }
   .preview-body :global(th),
   .preview-body :global(td) {
-    border: 1px solid var(--border);
-    padding: 4px 10px;
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+  }
+  .preview-body :global(th) {
+    background: var(--chrome);
   }
   .diff-foot {
     display: flex;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     flex: none;
-  }
-  .btn {
-    font: inherit;
-    font-size: 12.5px;
-    padding: 5px 14px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .btn:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-  .btn.primary:hover {
-    filter: brightness(1.08);
-    color: #fff;
   }
 </style>

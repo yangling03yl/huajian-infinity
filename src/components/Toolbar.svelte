@@ -2,6 +2,7 @@
   import { editorSel } from '../lib/stores';
   import { FONT_SIZES, DEFAULT_FONT_SIZE } from '../lib/font-size';
   import type { EditorInstance } from '../lib/editor';
+  import Icon from './Icon.svelte';
 
   interface Props {
     editor: EditorInstance | null;
@@ -80,66 +81,42 @@
 </script>
 
 <!--
-  图标按钮统一为 26×26（与全局 .icon-btn 一致），不再带文字：
-  文字会随缩放把整行撑宽，高缩放下右侧按钮被挤出可视区；
-  说明改由 title 悬停提示 + aria-label 无障碍名称承担。
+  工具条横贯整个编辑区（顶栏之下、纸面之上），底色同顶栏；左右内缩与正文一致，
+  所以控件仍与正文左缘对齐。
+  图标按钮统一 28×28，说明由 title 悬停提示 + aria-label 承担；
+  允许折行：系统/界面整体放大时视口变窄，宁可折成两行也不能把右侧按钮挤出可视区。
 -->
 <div class="toolbar">
-  <div class="toolbar-inner">
-    <div class="group history-group" role="group" aria-label="修改历史" title="修改历史：最近十次修改（不产生新记录，仅在本会话内）">
-      <button
-        class="tool-btn"
-        type="button"
-        aria-label="退回"
-        title="退回：回到上一次修改后的内容"
-        disabled={!editor || !canBack || historyBusy}
-        onclick={onHistoryBack}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="15"
-          height="15"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="M9 14 4 9l5-5" />
-          <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-        </svg>
-      </button>
-      <button
-        class="tool-btn"
-        type="button"
-        aria-label="前进"
-        title="前进：撤回退回"
-        disabled={!editor || !canForward || historyBusy}
-        onclick={onHistoryForward}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="15"
-          height="15"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="m15 14 5-5-5-5" />
-          <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13" />
-        </svg>
-      </button>
-    </div>
+  <div class="group" role="group" aria-label="修改历史">
+    <button
+      class="icon-btn"
+      type="button"
+      aria-label="退回"
+      title="退回：回到上一次修改后的内容（最近十次修改，仅本会话内）"
+      disabled={!editor || !canBack || historyBusy}
+      onclick={onHistoryBack}
+    >
+      <Icon name="undo" size={16} />
+    </button>
+    <button
+      class="icon-btn"
+      type="button"
+      aria-label="前进"
+      title="前进：撤回退回"
+      disabled={!editor || !canForward || historyBusy}
+      onclick={onHistoryForward}
+    >
+      <Icon name="redo" size={16} />
+    </button>
+  </div>
 
-    <label class="group" title="标题样式（Ctrl+1~6 标题，Ctrl+0 正文）">
+  <span class="sep" aria-hidden="true"></span>
+
+  <label class="group" title="标题样式（Ctrl+1~6 标题，Ctrl+0 正文）">
     <span class="label">标题</span>
-    <select disabled={!editor} value={sel.heading} onchange={onHeadingChange}>
+    <!-- value 必须是字符串：选项的 value 是静态字符串，Svelte 用严格相等匹配，
+         传数字会让下拉永远选不中任何一项（显示为空白） -->
+    <select class="field" disabled={!editor} value={String(sel.heading)} onchange={onHeadingChange}>
       <option value="0">正文 (Ctrl+0)</option>
       <option value="1">标题一 (Ctrl+1)</option>
       <option value="2">标题二 (Ctrl+2)</option>
@@ -158,6 +135,7 @@
   >
     <span class="label">字号</span>
     <select
+      class="field"
       disabled={!editor || headingLocked}
       value={sizeValue}
       onchange={onSizeChange}
@@ -169,7 +147,7 @@
       {/if}
       <option value="__default__">默认（16px）</option>
       {#each FONT_SIZES as s (s)}
-        <option value={s}>{s}px{s === DEFAULT_FONT_SIZE ? '（固定）' : ''}</option>
+        <option value={String(s)}>{s}px{s === DEFAULT_FONT_SIZE ? '（固定）' : ''}</option>
       {/each}
       {#if !isCustom}
         <option value="__custom__">自定义…</option>
@@ -180,6 +158,7 @@
   {#if showCustom}
     <span class="custom">
       <input
+        class="field"
         type="number"
         min="8"
         max="96"
@@ -189,100 +168,63 @@
           if (e.key === 'Enter') applyCustom();
         }}
       />
-      <button class="mini-btn" onclick={applyCustom}>确定</button>
+      <button class="btn" type="button" onclick={applyCustom}>确定</button>
     </span>
   {/if}
 
-    <div class="actions" role="group" aria-label="快照与导出">
+  <div class="actions" role="group" aria-label="快照与导出">
+    <button
+      class="icon-btn"
+      type="button"
+      aria-label="复制快照"
+      title="复制快照：保存当前正文为快照并进入对比"
+      disabled={!editor}
+      onclick={onCreateSnapshot}
+    >
+      <Icon name="snapshot" size={16} />
+    </button>
+    <button
+      class="icon-btn"
+      class:on={snapshotsOpen}
+      type="button"
+      aria-label="快照记录"
+      aria-pressed={snapshotsOpen}
+      title="快照记录：查看/恢复不同版本"
+      disabled={!editor}
+      onclick={onToggleSnapshots}
+    >
+      <Icon name="history" size={16} />
+    </button>
+    <div class="export-wrap">
       <button
-        class="tool-btn"
+        class="icon-btn"
+        class:on={exportOpen}
         type="button"
-        aria-label="复制快照"
-        title="复制快照：保存当前正文为快照并进入对比"
+        aria-label="导出"
+        aria-haspopup="menu"
+        aria-expanded={exportOpen}
+        title="导出（仅正文）"
         disabled={!editor}
-        onclick={onCreateSnapshot}
+        onclick={() => (exportOpen = !exportOpen)}
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="15"
-          height="15"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <rect x="8" y="8" width="14" height="14" rx="2" />
-          <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-          <path d="M15 11v6" />
-          <path d="M12 14h6" />
-        </svg>
+        <Icon name="download" size={16} />
       </button>
-      <button
-        class="tool-btn"
-        class:on={snapshotsOpen}
-        type="button"
-        aria-label="快照记录"
-        aria-pressed={snapshotsOpen}
-        title="快照记录：查看/恢复不同版本"
-        disabled={!editor}
-        onclick={onToggleSnapshots}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="15"
-          height="15"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M12 7v5l4 2" />
-        </svg>
-      </button>
-      <div class="export-wrap">
+      {#if exportOpen}
         <button
-          class="tool-btn"
           type="button"
-          aria-label="导出"
-          aria-haspopup="menu"
-          aria-expanded={exportOpen}
-          title="导出（仅正文）"
-          disabled={!editor}
-          onclick={() => (exportOpen = !exportOpen)}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="15"
-            height="15"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="m7 10 5 5 5-5" />
-            <path d="M12 15V3" />
-          </svg>
-        </button>
-        {#if exportOpen}
-          <div class="export-mask" onclick={() => (exportOpen = false)}></div>
-          <div class="export-menu">
-            <button onclick={() => pickExport('md')}>导出 Markdown (.md)</button>
-            <button onclick={() => pickExport('pdf')}>导出 PDF (.pdf)</button>
-          </div>
-        {/if}
-      </div>
+          class="pop-mask"
+          aria-label="关闭导出菜单"
+          onclick={() => (exportOpen = false)}
+        ></button>
+        <div class="export-menu" role="menu">
+          <button type="button" role="menuitem" onclick={() => pickExport('md')}>
+            导出 Markdown (.md)
+          </button>
+          <button type="button" role="menuitem" onclick={() => pickExport('pdf')}>
+            导出 PDF (.pdf)
+          </button>
+        </div>
+      {/if}
     </div>
   </div>
 </div>
@@ -290,19 +232,15 @@
 <style>
   .toolbar {
     flex: none;
-    background: var(--bg-panel);
-    border-bottom: 1px solid var(--border);
-    user-select: none;
-  }
-  /* 工具栏固定占满编辑区宽度，不随正文宽度模式变化；左侧内缩仍与正文对齐。
-     允许折行：系统/界面整体放大时视口变窄，宁可折成两行也不能把右侧按钮挤出可视区。 */
-  .toolbar-inner {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
-    padding: 5px var(--editor-inset, 16px);
-    box-sizing: border-box;
+    gap: 6px 10px;
+    min-height: 42px;
+    padding: 6px var(--editor-inset, 20px);
+    background: var(--chrome);
+    border-bottom: 1px solid var(--line);
+    user-select: none;
   }
   .group {
     display: flex;
@@ -311,44 +249,14 @@
   }
   .label {
     font-size: 12px;
-    color: var(--text-dim);
+    color: var(--ink-3);
     white-space: nowrap;
   }
-  input {
-    font: inherit;
-    font-size: 13px;
-    padding: 3px 6px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    color: var(--text);
-    outline: none;
-  }
-  /* Linux / Wayland (WebKitGTK) 下，原生 <select> 会无视自定义配色的背景，
-     渲染成浅灰色，与深色主题不匹配。这里关闭原生外观，完全交由 CSS 绘制，
-     并用主题色 (#text-dim) 画一个随主题自适应的小箭头。 */
-  select {
-    font: inherit;
-    font-size: 13px;
-    padding: 3px 24px 3px 6px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    color: var(--text);
-    outline: none;
-    cursor: pointer;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    appearance: none;
-    background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
-      linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
-    background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
-    background-size: 5px 5px;
-    background-repeat: no-repeat;
-  }
-  select:focus,
-  input:focus {
-    border-color: var(--accent);
+  .sep {
+    width: 1px;
+    height: 18px;
+    background: var(--line);
+    margin: 0 2px;
   }
   .custom {
     display: flex;
@@ -356,49 +264,22 @@
     gap: 6px;
   }
   .custom input {
-    width: 72px;
+    width: 76px;
   }
   .actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
     margin-left: auto;
-  }
-  /* 图标按钮：固定 26×26 且不参与收缩，缩放时等比放大，点击区不会变小 */
-  .tool-btn {
-    font: inherit;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .tool-btn svg {
-    display: block;
-  }
-  .tool-btn:hover:not(:disabled),
-  .tool-btn.on {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .tool-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
   }
   .export-wrap {
     position: relative;
   }
-  .export-mask {
+  .pop-mask {
     position: fixed;
     inset: 0;
     z-index: 59;
+    cursor: default;
   }
   .export-menu {
     position: absolute;
@@ -407,40 +288,30 @@
     z-index: 60;
     display: flex;
     flex-direction: column;
-    min-width: 190px;
-    padding: 4px;
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+    min-width: 196px;
+    padding: 5px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-3);
+    animation: pop-in 140ms var(--ease);
   }
   .export-menu button {
-    font: inherit;
     font-size: 13px;
     text-align: left;
-    padding: 7px 12px;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
+    padding: 7px 10px;
+    border-radius: var(--r-xs);
+    color: var(--ink);
     white-space: nowrap;
   }
   .export-menu button:hover {
-    background: var(--bg-hover);
+    background: var(--hover);
     color: var(--accent);
   }
-  .mini-btn {
-    font-size: 12px;
-    padding: 3px 10px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    color: var(--text);
-    cursor: pointer;
-  }
-  .mini-btn:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
   }
 </style>
