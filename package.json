@@ -1,6 +1,6 @@
 {
   "name": "huajian",
-  "version": "1.0.0-rc3",
+  "version": "1.0.0-rc4",
   "description": "花笺infinity — 所见即所得 Markdown 笔记（花匣 .hxl 打包）",
   "type": "module",
   "scripts": {
