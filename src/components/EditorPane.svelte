@@ -8,8 +8,8 @@
     initHistory,
     recordModification,
     replaceCurrent,
-    historyBack,
-    historyForward,
+    historyPeek,
+    historySeek,
     publishHistoryState,
     noteHistoryState,
   } from '../lib/note-history';
@@ -199,10 +199,14 @@
   /** 复制当前正文为快照并进入二分屏对比 */
   async function createSnapshot(): Promise<void> {
     const tab = get(activeTab);
-    if (!tab || !editor) return;
-    await flush(activeKey, editor);
-    const md = editor.getMarkdown();
+    const ed = editor;
+    const key = activeKey;
+    if (!tab || !ed || !key) return;
     try {
+      await flush(key, ed);
+      // IPC 期间可能已切换标签：绝不能把新花笺的正文当成这份快照的基准
+      if (activeKey !== key || editor !== ed) return;
+      const md = ed.getMarkdown();
       const meta = await api.createSnapshot(tab.boxId, tab.noteId, null);
       split = { meta, snapshotMd: md, canMerge: true };
       liveMd = md;
@@ -216,11 +220,14 @@
   /** 查看某个快照与当前正文的差异 */
   async function compareSnapshot(meta: SnapshotMeta): Promise<void> {
     const tab = get(activeTab);
-    if (!tab || !editor) return;
+    const ed = editor;
+    const key = activeKey;
+    if (!tab || !ed || !key) return;
     try {
       const md = await api.readSnapshot(tab.boxId, tab.noteId, meta.id);
+      if (activeKey !== key || editor !== ed) return;
       split = { meta, snapshotMd: md, canMerge: false };
-      liveMd = editor.getMarkdown();
+      liveMd = ed.getMarkdown();
       showSnapshots = false;
     } catch (e) {
       alert(`读取快照失败: ${errMsg(e)}`);
@@ -285,15 +292,18 @@
     try {
       await flush(key, ed);
       if (activeKey !== key || editor !== ed) return;
-      const target = dir === 'back' ? historyBack(key) : historyForward(key);
+      const target = historyPeek(key, dir);
       if (target === null) return;
-      publishHistoryState(key);
       ed.setMarkdown(target);
       const normalized = ed.getMarkdown();
       liveMd = normalized;
-      // 方向移动不产生新记录：只把当前位置的记录同步成"实际落盘的文本"，
-      // 否则下次重开该花笺会因归一化差异而整条历史被重建
-      if (await write(key, normalized)) replaceCurrent(key, normalized);
+      // 正文已经换成 target，指针必须立刻跟着移动（不等写盘结果）：
+      // 方向移动不产生新记录，只把当前位置的记录同步成"实际落盘的文本"，
+      // 否则下次重开该花笺会因归一化差异而整条历史被重建。
+      historySeek(key, dir);
+      replaceCurrent(key, normalized);
+      publishHistoryState(key);
+      await write(key, normalized);
     } finally {
       historyMoving = false;
     }
@@ -306,13 +316,17 @@
   /** 导出：仅正文，丢弃快照与目录 */
   async function exportNote(kind: 'md' | 'pdf'): Promise<void> {
     const tab = get(activeTab);
-    if (!tab || !editor) return;
-    await flush(activeKey, editor);
-    const md = editor.getMarkdown();
-    const box = boxById(tab.boxId);
-    const title = box?.notes.find((n) => n.id === tab.noteId)?.title || '未命名花笺';
-    const base = safeFileName(title);
+    const ed = editor;
+    const key = activeKey;
+    if (!tab || !ed || !key) return;
     try {
+      await flush(key, ed);
+      // IPC 期间可能已切换标签：导出的必须是刚才落盘的那一篇
+      if (activeKey !== key || editor !== ed) return;
+      const md = ed.getMarkdown();
+      const box = boxById(tab.boxId);
+      const title = box?.notes.find((n) => n.id === tab.noteId)?.title || '未命名花笺';
+      const base = safeFileName(title);
       if (kind === 'md') {
         const path = await saveDialog({
           title: '导出 Markdown（仅正文）',

@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -144,14 +145,20 @@ fn backup_broken(path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// 原子保存设置文件（先写 `<path>.tmp` 再 rename），自动创建父目录。
+/// 原子保存设置文件（先写 `<path>.tmp`、`fsync` 再 rename），自动创建父目录。
+///
+/// 少了 `sync_all`，rename 之后断电仍可能留下一个长度为 0 的 settings.json，
+/// 而 `load` 会把解析失败当成损坏并回落默认值——用户的花匣列表就此清空。
 pub fn save(path: &Path, settings: &AppSettings) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let tmp = tmp_path(path);
     let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
-    fs::write(&tmp, json).map_err(|e| format!("写入配置文件失败: {e}"))?;
+    let mut file = fs::File::create(&tmp).map_err(|e| format!("写入配置文件失败: {e}"))?;
+    file.write_all(&json).map_err(|e| format!("写入配置文件失败: {e}"))?;
+    file.sync_all().map_err(|e| format!("写入配置文件失败: {e}"))?;
+    drop(file);
     fs::rename(&tmp, path).map_err(|e| format!("保存配置文件失败: {e}"))?;
     Ok(())
 }

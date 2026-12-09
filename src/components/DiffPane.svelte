@@ -217,6 +217,8 @@
     display: flex;
     gap: 8px;
     padding: 0 12px;
+    /* 空行没有行盒，不给最小高度会被压成 0px，段落间距在差异里就看不见了 */
+    min-height: 1.75em;
     white-space: pre-wrap;
     word-break: break-all;
   }

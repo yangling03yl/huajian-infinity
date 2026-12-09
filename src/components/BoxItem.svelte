@@ -12,6 +12,7 @@
     toggleBox,
   } from '../lib/stores';
   import { api, errMsg } from '../lib/api';
+  import { flushNow } from '../lib/session';
   import { nextColor } from '../lib/colors';
   import {
     claimDrag,
@@ -67,6 +68,9 @@
   async function delNote(noteId: string) {
     confirmDelete = null;
     try {
+      // 顺序很重要：必须先落盘，再删后端花笺。反过来的话，removeNoteUI 切走标签时
+      // 触发的那次 flush 会写进一篇已经删掉的花笺并报错，用户会看到莫名其妙的「保存失败」。
+      await flushNow();
       await api.deleteNote(box.id, noteId);
       removeNoteUI(box.id, noteId);
     } catch (e) {

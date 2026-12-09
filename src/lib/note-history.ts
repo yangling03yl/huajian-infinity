@@ -78,20 +78,26 @@ export function replaceCurrent(key: string, md: string): void {
   h.entries[h.index] = md;
 }
 
-/** 退回：回到上一次修改之后、当前修改之前的内容；无可退回时返回 null */
-export function historyBack(key: string): string | null {
+/** 查看退回/前进的目标内容，**不移动指针**；无可移动时返回 null */
+export function historyPeek(key: string, dir: 'back' | 'forward'): string | null {
   const h = histories.get(key);
-  if (!h || h.index <= 0) return null;
-  h.index -= 1;
-  return h.entries[h.index];
+  if (!h) return null;
+  const i = dir === 'back' ? h.index - 1 : h.index + 1;
+  if (i < 0 || i >= h.entries.length) return null;
+  return h.entries[i];
 }
 
-/** 前进：撤回退回，恢复到退回前的内容；无可前进时返回 null */
-export function historyForward(key: string): string | null {
+/**
+ * 把指针移到退回/前进后的位置（不产生新记录）。
+ * 调用方必须先用 `historyPeek` 确认可移动，并在正文已经换成目标内容之后再调用：
+ * 指针与正文不同步会让下一次保存凭空多出一条重复记录。
+ */
+export function historySeek(key: string, dir: 'back' | 'forward'): void {
   const h = histories.get(key);
-  if (!h || h.index >= h.entries.length - 1) return null;
-  h.index += 1;
-  return h.entries[h.index];
+  if (!h) return;
+  const i = dir === 'back' ? h.index - 1 : h.index + 1;
+  if (i < 0 || i >= h.entries.length) return;
+  h.index = i;
 }
 
 /** 删除花笺时清理其历史 */

@@ -151,27 +151,30 @@ pub fn parse(raw: &str) -> NoteDoc {
     // 若有一行「缩进 + 标记」（例如从别处粘贴的代码块），trim 后会被误判成结束标记，
     // 吞掉其后全部内容；精确匹配可彻底避免这一类截断。
     // 找不到结束标记时兜底到快照段起点，避免把 <!--hxl:snapshots--> 之后也算进正文。
-    let body_end = lines
+    let body_end_exact = lines
         .iter()
         .enumerate()
         .skip(first + 1)
         .find(|(_, l)| **l == BODY_END)
-        .map(|(i, _)| i)
-        .unwrap_or_else(|| {
-            lines
-                .iter()
-                .enumerate()
-                .skip(first + 1)
-                .find(|(_, l)| l.trim() == SNAPS_START)
-                .map(|(i, _)| i)
-                .unwrap_or(lines.len())
-        });
+        .map(|(i, _)| i);
+    let body_end = body_end_exact.unwrap_or_else(|| {
+        lines
+            .iter()
+            .enumerate()
+            .skip(first + 1)
+            .find(|(_, l)| l.trim() == SNAPS_START)
+            .map(|(i, _)| i)
+            .unwrap_or(lines.len())
+    });
     let body = map_lines(&lines[first + 1..body_end].join("\n"), unescape_line);
 
     let mut snapshots = Vec::new();
-    let after_body = lines.get(body_end + 1..).unwrap_or(&[]);
+    // 缺结束标记时 body_end 正好落在快照段起点那一行，搜索必须从该行本身开始；
+    // 若也跳过它，整段快照会被静默丢弃，下一次写盘就把它们永久抹掉。
+    let scan_from = if body_end_exact.is_some() { body_end + 1 } else { body_end };
+    let after_body = lines.get(scan_from..).unwrap_or(&[]);
     if let Some(rel) = after_body.iter().position(|l| l.trim() == SNAPS_START) {
-        let ss = body_end + 1 + rel;
+        let ss = scan_from + rel;
         let se = lines
             .iter()
             .enumerate()
@@ -448,6 +451,26 @@ mod tests {
         let doc = parse(raw);
         assert_eq!(doc.body, "正文没有结束标记");
         assert!(doc.snapshots.is_empty());
+    }
+
+    /// 缺结束标记时，快照段里的快照必须照常解析出来（修复前会被整段静默丢弃，
+    /// 下一次写盘就永久抹掉）
+    #[test]
+    fn missing_body_end_keeps_snapshots() {
+        let raw = concat!(
+            "<!--hxl:body-->\n",
+            "正文没有结束标记\n",
+            "<!--hxl:snapshots-->\n",
+            "<!--hxl:snapshot-start {\"id\":\"id-1\",\"version\":1,\"label\":\"快照 1\",\"created_at\":\"t\"}-->\n",
+            "旧正文\n",
+            "<!--hxl:snapshot-end-->\n",
+            "<!--hxl:/snapshots-->\n",
+        );
+        let doc = parse(raw);
+        assert_eq!(doc.body, "正文没有结束标记");
+        assert_eq!(doc.snapshots.len(), 1, "快照段不能因缺结束标记而丢失");
+        assert_eq!(doc.snapshots[0].meta.label, "快照 1");
+        assert_eq!(doc.snapshots[0].content, "旧正文");
     }
 
     /// 尾部空白（Markdown 硬换行、空行）必须原样保留

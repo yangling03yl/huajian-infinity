@@ -176,11 +176,14 @@ export async function createEditor(
     // 保证刚切换到的花笺立刻显示自己的字数，而不是残留上一篇的数值
     recount();
     syncSelection(view.state.selection);
-    // 空花笺：光标自动置于第 0 行第 0 个字符并聚焦
+    // 空花笺：光标自动置于第 0 行第 0 个字符并聚焦。
+    // 新建花笺时标签栏会同时弹出改名输入框并抢先聚焦，此时再抢焦点，
+    // 用户敲下的名字会写进正文而不是改名框；只有焦点还没落到别处时才接管。
     if (initialMd.trim().length === 0) {
       const doc = view.state.doc;
       view.dispatch(view.state.tr.setSelection(Selection.atStart(doc)));
-      view.focus();
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || container.contains(focused)) view.focus();
     }
   });
 
