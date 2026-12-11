@@ -230,7 +230,7 @@ macOS:   ~/Library/Application Support/huajian/花笺/settings.json
 | 图标 | `lib/icons.ts`、`components/Icon.svelte` |
 | 导出 | `export.ts`、`sanitize.ts` |
 | 打包配置 | `tauri.conf.json`、`Cargo.toml`、桌面模板、`icons/` |
-| 跨平台打包 | 仓库外构建脚本（`.build-rc4/`）：`build-deb.sh`、`build-loongarch64.sh`、`build-msi.sh` |
+| 跨平台打包 | 仓库外构建脚本（`.build-rc5/`）：`build-deb.sh`、`build-loongarch64.sh`、`build-msi.sh` |
 
 ---
 
