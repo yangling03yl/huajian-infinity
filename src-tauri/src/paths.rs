@@ -11,10 +11,11 @@
 //! 注意：本文件不依赖 `crate::settings`，旧设置文件按 JSON 值原样搬运。
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use uuid::Uuid;
 
 /// 数据根目录名（位于系统配置目录下）
 pub const APP_DIR_NAME: &str = "huajian";
@@ -52,7 +53,15 @@ pub fn migrate_legacy(root: &Path, config_dir: &Path) -> Option<String> {
     match run_migration(root, config_dir) {
         Ok(true) => Some(format!("已把用户数据迁移到 {}", root.display())),
         Ok(false) => None,
-        Err(err) => Some(format!("旧数据迁移失败：{err}（本次使用默认数据，下次启动会重试）")),
+        Err(err) => {
+            // 归档旧文件失败时新设置已经写好并生效：此时既不是「默认数据」，
+            // 下次启动也会因幂等短路而不再重试，文案必须如实
+            if note_settings_path(root).exists() {
+                Some(format!("旧数据迁移未完全完成：{err}（新设置已生效，旧文件未归档）"))
+            } else {
+                Some(format!("旧数据迁移失败：{err}（本次使用默认数据，下次启动会重试）"))
+            }
+        }
     }
 }
 
@@ -101,25 +110,37 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// 原子写 JSON：先写 `<file>.tmp` 再 rename。
+/// 原子写 JSON：临时文件 → fsync → rename → 同步目录项。
+///
+/// 少了 `sync_all`，rename 之后断电仍可能留下一个长度为 0 的 settings.json，
+/// 而 `settings::load` 会把解析失败当成损坏并回落默认值——用户的花匣列表就此清空。
+/// 临时名带 uuid，避免撞上同目录下真实存在的文件（`box_store::repack` 同理）。
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建目录 {} 失败: {e}", parent.display()))?;
     }
     let bytes = serde_json::to_vec_pretty(value).map_err(|e| format!("序列化设置失败: {e}"))?;
-    let tmp = suffix_path(path, ".tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("写入 {} 失败: {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("保存 {} 失败: {e}", path.display()))?;
-    Ok(())
-}
+    let tmp = path.with_file_name(format!(".{}.{}.tmp", SETTINGS_FILE_NAME, Uuid::new_v4()));
 
-/// 给文件名追加后缀（`settings.json` → `settings.json.tmp`）。
-fn suffix_path(path: &Path, suffix: &str) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    path.with_file_name(format!("{name}{suffix}"))
+    let written = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写入 {} 失败: {e}", tmp.display()));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存 {} 失败: {e}", path.display()));
+    }
+    if let Some(parent) = path.parent() {
+        if let Ok(d) = fs::File::open(parent) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
 }
 
 /// 旧文件改名归档为 `*.migrated-YYYYMMDD`，重名再追加 `-2`、`-3`…

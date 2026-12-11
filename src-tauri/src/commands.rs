@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
@@ -5,6 +6,7 @@ use std::sync::Mutex;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use tauri::{Emitter, Manager, State};
+use uuid::Uuid;
 
 use crate::box_store::BoxStore;
 use crate::models::{BoxInfo, NoteMeta, SnapshotMeta};
@@ -13,7 +15,7 @@ use crate::settings::{
     self, AppSettings, AppState, WIDTH_MODE_FULL, WIDTH_MODE_LEFT75, WORD_COUNT_CHAR,
     WORD_COUNT_WORD2,
 };
-use crate::FlushAck;
+use crate::{FlushAck, ACK_FAILED, ACK_OK};
 
 /// 一次性启动提示（迁移成功/失败），`get_startup_notice` 读取后清空。
 ///
@@ -35,14 +37,12 @@ fn data_root(app: &tauri::AppHandle) -> PathBuf {
     paths::data_root(&config_dir)
 }
 
-fn save_settings(app: &tauri::AppHandle, app_state: &State<'_, Mutex<AppState>>) {
-    let result = match app_state.lock() {
-        Ok(s) => settings::save(&paths::note_settings_path(&data_root(app)), &s.settings),
-        Err(_) => Err("内部状态锁定失败".to_string()),
-    };
-    if let Err(e) = result {
-        // 设置写不进去（磁盘满/无权限）必须让用户看见：主题、侧栏宽度，尤其是
-        // 「已打开的花匣列表」否则会静默丢失，重启后一个花匣都不剩
+/// 把设置落盘。失败只上报事件、不阻断调用方，但必须让用户看见：
+/// 主题、侧栏宽度，尤其是「已打开的花匣列表」否则会静默丢失，重启后一个花匣都不剩。
+///
+/// 调用方必须已经持有 `AppState` 锁（`std::sync::Mutex` 不可重入，不能在这里再取一次）。
+fn persist_settings(app: &tauri::AppHandle, settings: &AppSettings) {
+    if let Err(e) = settings::save(&paths::note_settings_path(&data_root(app)), settings) {
         let _ = app.emit("settings-error", e);
     }
 }
@@ -54,16 +54,16 @@ pub fn open_box(
     app_state: State<Mutex<AppState>>,
     path: String,
 ) -> Result<BoxInfo, String> {
+    // 先取设置锁：锁失败时花匣还没打开，不存在「后端已开、设置没记」的半状态
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
     let info = store(&state)?.open(Path::new(&path))?;
     // 用后端返回的路径去重后入表：同一文件已打开时（后端按路径去重）记的是原路径，
     // 不会因为大小写/写法不同在 settings.boxes 里留下两条
     let stored = info.path.clone();
-    if let Ok(mut s) = app_state.lock() {
-        if !s.settings.boxes.iter().any(|p| p == &stored) {
-            s.settings.boxes.push(stored);
-        }
+    if !st.settings.boxes.iter().any(|p| p == &stored) {
+        st.settings.boxes.push(stored);
     }
-    save_settings(&app, &app_state);
+    persist_settings(&app, &st.settings);
     Ok(info)
 }
 
@@ -75,13 +75,15 @@ pub fn create_box(
     app_state: State<Mutex<AppState>>,
     path: String,
 ) -> Result<BoxInfo, String> {
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
     let info = store(&state)?.create(Path::new(&path))?;
-    if let Ok(mut s) = app_state.lock() {
-        if !s.settings.boxes.iter().any(|p| p == &path) {
-            s.settings.boxes.push(path);
-        }
+    // 与 open_box 一致记后端归一化后的路径：原始入参若含 `..`/相对写法，
+    // 下次启动按原样可能解析不到这只花匣
+    let stored = info.path.clone();
+    if !st.settings.boxes.iter().any(|p| p == &stored) {
+        st.settings.boxes.push(stored);
     }
-    save_settings(&app, &app_state);
+    persist_settings(&app, &st.settings);
     Ok(info)
 }
 
@@ -98,16 +100,15 @@ pub fn rename_box(
 ) -> Result<BoxInfo, String> {
     // 一次取锁内完成「读旧路径 + 改名」：分两次取锁的话，两个并发 rename 会各自
     // 读到已经失效的旧路径，导致 settings.boxes 残留失效条目、重启后花匣不再自动打开
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
     let (old_path, info) = {
         let mut s = store(&state)?;
         let old_path = s.get(&box_id)?.path.display().to_string();
         let info = s.rename_box(&box_id, &new_name)?;
         (old_path, info)
     };
-    if let Ok(mut st) = app_state.lock() {
-        settings::replace_box_path(&mut st.settings.boxes, &old_path, &info.path);
-    }
-    save_settings(&app, &app_state);
+    settings::replace_box_path(&mut st.settings.boxes, &old_path, &info.path);
+    persist_settings(&app, &st.settings);
     Ok(info)
 }
 
@@ -118,17 +119,20 @@ pub fn close_box(
     app_state: State<Mutex<AppState>>,
     box_id: String,
 ) -> Result<(), String> {
-    let path;
-    {
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
+    let path = {
         let s = store(&state)?;
-        let ob = s.get(&box_id)?;
-        path = ob.path.display().to_string();
-    }
+        // 后端已经没有这只花匣：关闭是幂等的，直接成功。
+        // 其它失败（锁中毒）必须报错——前端若静默移除 UI，后端仍持有花匣、
+        // settings.boxes 仍有该路径，下次启动它会自己回来。
+        match s.get(&box_id) {
+            Ok(ob) => ob.path.display().to_string(),
+            Err(_) => return Ok(()),
+        }
+    };
     store(&state)?.close(&box_id)?;
-    if let Ok(mut st) = app_state.lock() {
-        st.settings.boxes.retain(|p| p != &path);
-    }
-    save_settings(&app, &app_state);
+    st.settings.boxes.retain(|p| p != &path);
+    persist_settings(&app, &st.settings);
     Ok(())
 }
 
@@ -272,12 +276,48 @@ pub fn delete_snapshot(
 }
 
 /// 导出：将 base64 编码的字节写入指定路径（md / PDF）
+///
+/// 必须原子写：用户选「覆盖」已有文件后，非原子的 `fs::write` 会在写到一半失败
+/// （磁盘满 / 崩溃 / 被杀）时把用户原来的文件截断成半截，且没有任何回退。
 #[tauri::command]
 pub fn write_bytes(path: String, data_base64: String) -> Result<(), String> {
     let bytes = B64
         .decode(data_base64.as_bytes())
         .map_err(|e| format!("解码数据失败: {e}"))?;
-    std::fs::write(&path, bytes).map_err(|e| format!("写入文件失败: {e}"))
+
+    // 先校验再 I/O
+    let target = Path::new(&path);
+    if !target.is_absolute() {
+        return Err("导出路径必须是绝对路径".into());
+    }
+    let dir = target.parent().ok_or("导出路径不合法")?;
+    if !dir.is_dir() {
+        return Err("导出目录不存在".into());
+    }
+    if target
+        .file_name()
+        .map(|n| n.to_string_lossy().trim().is_empty())
+        .unwrap_or(true)
+    {
+        return Err("导出文件名不能为空".into());
+    }
+
+    let tmp = dir.join(format!(".huajian-export-{}.tmp", Uuid::new_v4()));
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("写入文件失败: {e}"));
+    }
+    if let Err(e) = std::fs::rename(&tmp, target) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("写入文件失败: {e}"));
+    }
+    crate::box_store::sync_dir(dir);
+    Ok(())
 }
 
 /// 读取用户设置（主题、明暗、侧栏宽度、上次会话花匣列表）
@@ -299,20 +339,19 @@ pub fn set_appearance(
     sidebar_width: u32,
     width_mode: String,
 ) -> Result<(), String> {
-    if let Ok(mut s) = app_state.lock() {
-        s.settings.theme = theme;
-        s.settings.dark = dark;
-        s.settings.sidebar_width = sidebar_width;
-        // 只接受现存两档（left75/full），其他值（含已删除的 narrow）一律回落到默认
-        s.settings.width_mode = Some(if width_mode == WIDTH_MODE_FULL {
-            WIDTH_MODE_FULL.into()
-        } else {
-            WIDTH_MODE_LEFT75.into()
-        });
-        // 迁移完成后不再保留旧字段
-        s.settings.full_width = None;
-    }
-    save_settings(&app, &app_state);
+    let mut s = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
+    s.settings.theme = theme;
+    s.settings.dark = dark;
+    s.settings.sidebar_width = sidebar_width;
+    // 只接受现存两档（left75/full），其他值（含已删除的 narrow）一律回落到默认
+    s.settings.width_mode = Some(if width_mode == WIDTH_MODE_FULL {
+        WIDTH_MODE_FULL.into()
+    } else {
+        WIDTH_MODE_LEFT75.into()
+    });
+    // 迁移完成后不再保留旧字段
+    s.settings.full_width = None;
+    persist_settings(&app, &s.settings);
     Ok(())
 }
 
@@ -323,14 +362,13 @@ pub fn set_word_count_rule(
     app_state: State<Mutex<AppState>>,
     rule: String,
 ) -> Result<(), String> {
-    if let Ok(mut s) = app_state.lock() {
-        s.settings.word_count_rule = if rule == WORD_COUNT_WORD2 {
-            WORD_COUNT_WORD2.into()
-        } else {
-            WORD_COUNT_CHAR.into()
-        };
-    }
-    save_settings(&app, &app_state);
+    let mut s = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
+    s.settings.word_count_rule = if rule == WORD_COUNT_WORD2 {
+        WORD_COUNT_WORD2.into()
+    } else {
+        WORD_COUNT_CHAR.into()
+    };
+    persist_settings(&app, &s.settings);
     Ok(())
 }
 
@@ -342,6 +380,7 @@ pub fn reorder_boxes(
     app_state: State<Mutex<AppState>>,
     order: Vec<String>,
 ) -> Result<(), String> {
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
     let mut paths: Vec<String> = Vec::new();
     {
         let s = store(&state)?;
@@ -351,23 +390,24 @@ pub fn reorder_boxes(
             }
         }
     }
-    if let Ok(mut st) = app_state.lock() {
-        let mut merged = paths;
-        for p in &st.settings.boxes {
-            if !merged.contains(p) {
-                merged.push(p.clone());
-            }
+    let mut merged = paths;
+    for p in &st.settings.boxes {
+        if !merged.contains(p) {
+            merged.push(p.clone());
         }
-        st.settings.boxes = merged;
     }
-    save_settings(&app, &app_state);
+    st.settings.boxes = merged;
+    persist_settings(&app, &st.settings);
     Ok(())
 }
 
-/// 启动时由文件关联传入的 .hxl 路径（Linux 命令行参数）
+/// 启动时由文件关联传入的 .hxl 路径（Linux 命令行参数 / macOS `RunEvent::Opened`）。
+///
+/// 用 `take()` 消费掉：同一个进程里它只该被前端取走一次，否则 webview 重载时
+/// 会把上一次的路径再打开一遍。
 #[tauri::command]
 pub fn get_startup_hx(startup: State<Mutex<Option<String>>>) -> Option<String> {
-    startup.lock().ok().and_then(|s| s.clone())
+    startup.lock().ok().and_then(|mut s| s.take())
 }
 
 /// 启动时某个花匣打不开（被移动/删除/U 盘拔出）：把它从"下次自动打开"里移除，
@@ -378,17 +418,18 @@ pub fn drop_box_path(
     app_state: State<Mutex<AppState>>,
     path: String,
 ) -> Result<(), String> {
-    if let Ok(mut st) = app_state.lock() {
-        st.settings.boxes.retain(|p| p != &path);
-    }
-    save_settings(&app, &app_state);
+    let mut st = app_state.lock().map_err(|_| "内部状态锁定失败".to_string())?;
+    st.settings.boxes.retain(|p| p != &path);
+    persist_settings(&app, &st.settings);
     Ok(())
 }
 
-/// 前端已完成「关窗前最后一次保存」，允许主窗口销毁
+/// 前端已完成「关窗前最后一次保存」。`ok=false` 表示落盘失败：窗口绝不能销毁，
+/// 否则用户最后一段输入连同「保存失败」的提示一起消失。
 #[tauri::command]
-pub fn flush_ack(ack: State<FlushAck>) {
-    ack.0.store(true, Ordering::SeqCst);
+pub fn flush_ack(ack: State<FlushAck>, ok: bool) {
+    ack.0
+        .store(if ok { ACK_OK } else { ACK_FAILED }, Ordering::SeqCst);
 }
 
 /// 一次性启动提示（迁移成功/失败），读取后清空

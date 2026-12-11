@@ -51,6 +51,6 @@ export const api = {
   getStartupNotice: () => invoke<string | null>('get_startup_notice'),
   /** 某个花匣打不开：从「下次自动打开」列表里移除，避免每次启动重复报错 */
   dropBoxPath: (path: string) => invoke<void>('drop_box_path', { path }),
-  /** 关窗前最后一次保存已完成，同意 Rust 侧销毁窗口 */
-  flushAck: () => invoke<void>('flush_ack'),
+  /** 关窗前最后一次保存已完成；ok=false 表示落盘失败，Rust 侧不会销毁窗口 */
+  flushAck: (ok: boolean) => invoke<void>('flush_ack', { ok }),
 };

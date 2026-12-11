@@ -45,6 +45,8 @@ function sanitizeUrl(raw: string | null | undefined): string | null {
   const url = raw.replace(URL_STRIP_RE, '');
   if (url === '') return null;
   if (url.startsWith('#')) return url;
+  // 协议相对 URL（`//host/path`）会继承当前协议，等于绕过协议白名单把 webview 导航到外站
+  if (url.startsWith('//')) return null;
   const m = SCHEME_RE.exec(url);
   if (!m) return url; // 不以 `scheme:` 出现的相对路径
   return SAFE_PROTOCOLS.has(m[1].toLowerCase()) ? url : null;

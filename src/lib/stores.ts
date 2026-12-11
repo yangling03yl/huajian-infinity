@@ -144,12 +144,10 @@ export async function removeBoxUI(boxId: string): Promise<void> {
   // 反过来的话，切走标签时触发的那次 flush 会写进一个已经关闭的花匣并静默失败，
   // 用户最后敲的字就丢了。
   await flushNow();
-  try {
-    await api.closeBox(boxId);
-  } catch {
-    // close_box 只会在「花匣未打开」时失败：后端已无此花匣，UI 仍要清掉，
-    // 否则会卡住一个关不掉的花匣
-  }
+  // 后端对「花匣已不在内存里」是幂等成功的，所以这里剩下的失败都是真失败（锁中毒等）。
+  // 不能静默移除 UI：后端仍持有花匣、settings.boxes 仍有该路径，
+  // 下次启动它会自己回来，而用户以为已经关掉了。
+  await api.closeBox(boxId);
   // 花匣内所有花笺的会话内修改历史一并作废
   dropBoxHistories(boxId);
   boxes.update((list) => list.filter((b) => b.info.id !== boxId));

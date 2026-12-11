@@ -264,6 +264,14 @@
       .then((un) => cleanup.push(un))
       .catch(() => {});
 
+    // 关窗握手失败或超时：Rust 侧保留了窗口，用户需要知道为什么没关掉
+    void win
+      .listen<string>('close-blocked', (e) =>
+        showHint(`${e.payload}，窗口未关闭；再点一次 × 可强制关闭`),
+      )
+      .then((un) => cleanup.push(un))
+      .catch(() => {});
+
     void win
       .onDragDropEvent((e) => {
         if (e.payload.type === 'drop') {

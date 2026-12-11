@@ -76,8 +76,14 @@ fn same_path(a: &Path, b: &Path) -> bool {
     case_insensitive_fallback() && ka.to_lowercase() == kb.to_lowercase()
 }
 
-/// 花匣名最大字符数（远小于文件系统单段 255 字节上限，给 `.hxl` 与目录留余量）
+/// 花匣名最大字符数（界面可读性上限）
 const MAX_BOX_NAME_CHARS: usize = 120;
+
+/// 花匣名最大字节数：文件系统单段 255 字节上限，扣掉自动补上的 `.hxl`（4 字节）。
+///
+/// 必须按**字节**而不是字符校验：120 个汉字是 360 字节，早就超过 255，
+/// 通过校验后 `fs::rename` 会以 ENAMETOOLONG 失败，用户看到的是裸 OS 错误。
+const MAX_BOX_NAME_BYTES: usize = 251;
 
 /// Windows 保留设备名（不分大小写；带扩展名同样非法，故按第一个 `.` 之前判断）
 const WINDOWS_RESERVED: &[&str] = &[
@@ -96,6 +102,11 @@ pub fn sanitize_box_name(raw: &str) -> Result<String, String> {
     }
     if name.chars().count() > MAX_BOX_NAME_CHARS {
         return Err(format!("花匣名过长（最多 {MAX_BOX_NAME_CHARS} 个字符）"));
+    }
+    if name.len() > MAX_BOX_NAME_BYTES {
+        return Err(format!(
+            "花匣名过长（最多 {MAX_BOX_NAME_BYTES} 字节，约 83 个汉字）"
+        ));
     }
     if name.chars().any(|c| c.is_control()) {
         return Err("花匣名不能包含控制字符".into());
@@ -165,6 +176,50 @@ fn is_safe_note_file(file: &str) -> bool {
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
+/// tar 条目名是否可以原样保留。`.hxl` 是可分享文件，条目名原样写回后，
+/// 接收方用标准 `tar -xf` 解包就会把 `../` 或绝对路径写到目标目录之外（tar slip）。
+fn is_safe_entry_name(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    if name.starts_with('/') || name.starts_with('\\') || name.contains('\\') {
+        return false;
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    name.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+/// `note.id` 会被前端拼进 CSS 属性选择器并当作 store 键，限定在安全字符内。
+fn is_safe_note_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// 花笺颜色只接受 `#rgb` / `#rrggbb`。
+///
+/// 前端把它直接拼进 `style="background:…"`，构造过的 box.json 能借此注入 CSS
+/// （`red; position:fixed; inset:0; z-index:99999`）盖住整个界面并发出网络信标。
+pub fn parse_note_color(raw: &str) -> Option<String> {
+    let c = raw.trim();
+    let hex = c.strip_prefix('#')?;
+    if (hex.len() == 3 || hex.len() == 6) && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        Some(c.to_string())
+    } else {
+        None
+    }
+}
+
+/// 读路径上的颜色兜底：非法值回落到中性灰，不让整只花匣因为一个颜色打不开。
+pub fn note_color_or_default(raw: &str) -> String {
+    parse_note_color(raw).unwrap_or_else(|| "#888888".to_string())
+}
+
 /// 规范化（必要时重写）`note.file`。
 ///
 /// `box.json` 是外部可控数据：一个被构造过的花匣可以把 `file` 指向 `box.json`
@@ -220,7 +275,7 @@ fn now_epoch() -> u64 {
 }
 
 /// 目录项也落盘，保证 `rename` 本身在掉电后可见（Windows 不支持打开目录，跳过）
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     {
         if let Ok(d) = fs::File::open(dir) {
@@ -283,8 +338,16 @@ impl BoxStore {
         // note.file 是外部可控字段：先规范化，避免 `box.json`/`..`/绝对路径把花匣写坏
         let mut used: HashSet<String> = HashSet::new();
         used.insert(INDEX_FILE.to_string());
+        let mut seen_ids: HashSet<String> = HashSet::new();
         let mut docs: HashMap<String, NoteDoc> = HashMap::new();
         for note in &mut index.notes {
+            // id 会进前端的 CSS 属性选择器与 store 键：不安全或重复的改写成新 uuid
+            if !is_safe_note_id(&note.id) || seen_ids.contains(&note.id) {
+                note.id = Uuid::new_v4().to_string();
+            }
+            seen_ids.insert(note.id.clone());
+            note.color = note_color_or_default(&note.color);
+
             let safe = sanitize_note_file(&note.file, &note.id, &used);
             if safe != note.file {
                 if let Some(bytes) = files.remove(&note.file) {
@@ -299,6 +362,28 @@ impl BoxStore {
                 .unwrap_or_default();
             docs.insert(safe, doc);
         }
+
+        // 剩下的条目（没有任何花笺引用）同样要把不安全的名字改写掉：原样写回会让
+        // .hxl 带着 `../` 或绝对路径条目，接收方用 tar 解包就写到目标目录之外。
+        // 只改名，内容保留 —— 不静默丢数据。
+        let mut taken: HashSet<String> = used.clone();
+        let mut safe_files: HashMap<String, Vec<u8>> = HashMap::with_capacity(files.len());
+        for (name, bytes) in files {
+            let key = if name == INDEX_FILE
+                || (is_safe_entry_name(&name) && !taken.contains(&name))
+            {
+                name
+            } else {
+                let mut candidate = format!("misc/{}.bin", Uuid::new_v4());
+                while taken.contains(&candidate) {
+                    candidate = format!("misc/{}.bin", Uuid::new_v4());
+                }
+                candidate
+            };
+            taken.insert(key.clone());
+            safe_files.insert(key, bytes);
+        }
+        let files = safe_files;
 
         let id = Uuid::new_v4().to_string();
         let info = BoxInfo {
@@ -501,10 +586,15 @@ impl BoxStore {
             return Err(e);
         }
 
-        // 覆盖前留一份备份（每个打开的花匣只做一次，避免每次自动保存都复制整包）
+        // 覆盖前留一份备份（每个打开的花匣只做一次，避免每次自动保存都复制整包）。
+        // 备份失败必须中止：文档要求「每个会话第一次真正写入花匣前必须备份」，
+        // 静默跳过会让用户在没有 .bak 的情况下继续覆盖原文件。
         if !bx.backup_done && bx.path.exists() {
             let bak = bx.path.with_extension("hxl.bak");
-            let _ = fs::copy(&bx.path, &bak);
+            if let Err(e) = fs::copy(&bx.path, &bak) {
+                let _ = fs::remove_file(&tmp);
+                return Err(format!("备份花匣失败: {e}"));
+            }
         }
 
         if let Err(e) = fs::rename(&tmp, &bx.path) {
@@ -770,6 +860,8 @@ impl BoxStore {
         color: String,
     ) -> Result<NoteMeta, String> {
         let box_ = self.get_mut(box_id)?;
+        let color = parse_note_color(&color)
+            .ok_or("花笺颜色只支持 #rgb 或 #rrggbb 十六进制写法")?;
         let id = Uuid::new_v4().to_string();
         let file = format!("notes/{id}.md");
         let ts = now();
@@ -845,6 +937,8 @@ impl BoxStore {
         color: String,
     ) -> Result<(), String> {
         let box_ = self.get_mut(box_id)?;
+        let color = parse_note_color(&color)
+            .ok_or("花笺颜色只支持 #rgb 或 #rrggbb 十六进制写法")?;
         let idx = box_
             .index
             .notes
@@ -1750,5 +1844,174 @@ mod regression {
         let info = store.create(&path).unwrap();
         assert!(store.delete_note(&info.id, "不存在").is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 手工拼一个 tar 条目。
+    ///
+    /// `tar::Builder::append_data` 会拒绝带 `..` 或绝对路径的条目名，所以恶意花匣
+    /// 用这个库造不出来——真实世界里它可以由 GNU tar `--absolute-names`、
+    /// Python `tarfile` 或直接写字节构造出来。
+    fn raw_tar_entry(name: &str, data: &[u8]) -> Vec<u8> {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[108..115].copy_from_slice(b"0000000");
+        header[116..123].copy_from_slice(b"0000000");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[136..147].copy_from_slice(b"00000000000");
+        header[148..156].copy_from_slice(b"        ");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        let sum: u32 = header.iter().map(|b| *b as u32).sum();
+        header[148..156].copy_from_slice(format!("{:06o}\0 ", sum).as_bytes());
+
+        let mut out = header.to_vec();
+        out.extend_from_slice(data);
+        out.extend(std::iter::repeat(0u8).take((512 - data.len() % 512) % 512));
+        out
+    }
+
+    /// 修复前：非花笺条目名原样保留，`.hxl` 带着 `../` 与绝对路径条目，
+    /// 接收方用标准 `tar -xf` 解包就会写到目标目录之外（tar slip）
+    #[test]
+    fn unsafe_tar_entries_are_renamed_on_save() {
+        let dir = tmpdir("tar_slip");
+        let path = dir.join("slip.hxl");
+        let index = serde_json::to_vec_pretty(&serde_json::json!({
+            "version": 1, "name": "slip", "created_at": "2026-01-01T00:00:00Z", "notes": []
+        }))
+        .unwrap();
+
+        let mut tar = raw_tar_entry(INDEX_FILE, &index);
+        tar.extend(raw_tar_entry("../../evil.txt", b"pwn"));
+        tar.extend(raw_tar_entry("/tmp/huajian-evil.txt", b"pwn2"));
+        tar.extend(std::iter::repeat(0u8).take(1024));
+        fs::write(&path, tar).unwrap();
+
+        let mut store = BoxStore::new();
+        let info = store.open(&path).unwrap();
+        let b = store.get_mut(&info.id).unwrap();
+        BoxStore::repack(b).unwrap();
+        store.close(&info.id).unwrap();
+
+        let after = read_entries(&path);
+        for name in after.keys() {
+            assert!(!name.contains(".."), "保存后不应保留穿越条目: {name}");
+            assert!(!name.starts_with('/'), "保存后不应保留绝对路径条目: {name}");
+        }
+        // 只改名、不丢内容
+        assert!(after.values().any(|v| v == b"pwn"));
+        assert!(after.values().any(|v| v == b"pwn2"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 修复前：box.json / 花笺缺字段会让 serde 整体解析失败，整个花匣打不开
+    #[test]
+    fn box_json_missing_fields_still_opens() {
+        let dir = tmpdir("missing_fields");
+        let path = dir.join("sparse.hxl");
+        let mut entries: HashMap<String, Vec<u8>> = HashMap::new();
+        entries.insert(
+            INDEX_FILE.into(),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "notes": [{ "id": "n1", "file": "notes/n1.md" }]
+            }))
+            .unwrap(),
+        );
+        entries.insert("notes/n1.md".into(), "正文".as_bytes().to_vec());
+        write_entries(&path, &entries);
+
+        let mut store = BoxStore::new();
+        let info = store.open(&path).expect("缺字段也必须能打开");
+        assert_eq!(info.note_count, 1);
+        assert_eq!(store.read_note(&info.id, "n1").unwrap(), "正文");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 修复前：`.bak` 复制失败被 `let _` 吞掉且 backup_done 照样置 true，
+    /// 用户在没有备份的情况下继续覆盖原文件
+    #[test]
+    fn backup_failure_aborts_save_and_rolls_back() {
+        let dir = tmpdir("bak_fail");
+        let path = dir.join("b.hxl");
+        let mut store = BoxStore::new();
+        let info = store.create(&path).unwrap();
+        let note = store.create_note(&info.id, "n".into(), "#000000".into()).unwrap();
+        store.write_note(&info.id, &note.id, "v1").unwrap();
+        store.close(&info.id).unwrap();
+
+        // 在备份路径上放一个目录，让 fs::copy 必然失败
+        fs::create_dir_all(path.with_extension("hxl.bak")).unwrap();
+
+        let info2 = store.open(&path).unwrap();
+        let before = fs::read(&path).unwrap();
+        let err = store.write_note(&info2.id, &note.id, "v2").unwrap_err();
+        assert!(err.contains("备份"), "应报备份失败: {err}");
+        // 原文件没被覆盖，内存也回滚
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(store.read_note(&info2.id, &note.id).unwrap(), "v1");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 修复前：`note.color` 不校验就进前端 `style` 属性，构造过的 box.json 能注入 CSS
+    #[test]
+    fn note_color_rejects_css_injection() {
+        assert!(parse_note_color("#b4753f").is_some());
+        assert!(parse_note_color("#abc").is_some());
+        assert!(parse_note_color("#12345").is_none());
+        assert!(parse_note_color("").is_none());
+        assert!(parse_note_color("red; position:fixed; inset:0; z-index:99999").is_none());
+
+        let dir = tmpdir("color");
+        let path = dir.join("c.hxl");
+        let mut store = BoxStore::new();
+        let info = store.create(&path).unwrap();
+        let note = store.create_note(&info.id, "n".into(), "#000000".into()).unwrap();
+        assert!(store
+            .set_note_color(&info.id, &note.id, "red; position:fixed".into())
+            .is_err());
+        assert!(store
+            .create_note(&info.id, "m".into(), "url(https://evil.example/b)".into())
+            .is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 修复前：`note.id` 直接拼进 CSS 属性选择器，抛错后拖拽权永久泄漏
+    #[test]
+    fn unsafe_note_id_is_rewritten_on_open() {
+        let dir = tmpdir("note_id");
+        let path = dir.join("id.hxl");
+        let mut entries: HashMap<String, Vec<u8>> = HashMap::new();
+        entries.insert(
+            INDEX_FILE.into(),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "version": 1, "name": "id", "created_at": "2026-01-01T00:00:00Z",
+                "notes": [{
+                    "id": "a\"]b", "title": "坏", "color": "#000000",
+                    "file": "notes/a.md",
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z"
+                }]
+            }))
+            .unwrap(),
+        );
+        entries.insert("notes/a.md".into(), b"body".to_vec());
+        write_entries(&path, &entries);
+
+        let mut store = BoxStore::new();
+        let info = store.open(&path).unwrap();
+        let id = store.get(&info.id).unwrap().index.notes[0].id.clone();
+        assert!(is_safe_note_id(&id), "id 应被改写成安全值: {id}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 修复前：名字长度按字符计，120 个汉字（360 字节）通过校验后
+    /// `fs::rename` 以 ENAMETOOLONG 失败，用户看到裸 OS 错误
+    #[test]
+    fn box_name_byte_limit_catches_cjk() {
+        assert!(sanitize_box_name(&"长".repeat(120)).is_err());
+        assert!(sanitize_box_name(&"长".repeat(60)).is_ok());
+        assert!(sanitize_box_name(&"a".repeat(120)).is_ok());
     }
 }

@@ -11,7 +11,7 @@
  * 的卸载把新组件的注册清掉。
  */
 
-type FlushFn = () => Promise<void>;
+type FlushFn = () => Promise<boolean>;
 
 let current: FlushFn | null = null;
 
@@ -23,13 +23,18 @@ export function registerFlush(fn: FlushFn): () => void {
   };
 }
 
-/** 立刻保存当前编辑内容；没有注册（如未打开花笺）时立即 resolve */
-export async function flushNow(): Promise<void> {
+/**
+ * 立刻保存当前编辑内容，返回是否落盘成功；没有注册（如未打开花笺）时视为成功。
+ *
+ * 失败不抛：关窗/关花匣流程不能被阻断，失败由调用方决定是否继续。
+ */
+export async function flushNow(): Promise<boolean> {
   const fn = current;
-  if (!fn) return;
+  if (!fn) return true;
   try {
-    await fn();
+    return await fn();
   } catch {
     // 保存失败已在状态栏提示；这里绝不能抛，否则会阻断关窗/关花匣流程
+    return false;
   }
 }

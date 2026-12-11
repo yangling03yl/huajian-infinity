@@ -52,6 +52,31 @@
   let tabSeq = 0;
 
   /**
+   * 标签切换串行链。
+   *
+   * `handleTabChange` 有 4 个 await 点，而 activeTab 的订阅不等待它。「A→B→A」这种
+   * 连点会让第二次调用撞上 `key === activeKey` 提前返回（那时 activeKey 还是 A），
+   * 于是第一次调用照常跑完：activeKey 落到 B，activeTab 却已经是 A。
+   * 后果是自动保存写错花笺、`restoreSnapshot` 把 A 的快照内容写进 B 的正文。
+   *
+   * 这里把切换排成串行，并在入口按「最新请求的 key」判过期：被取代的调用直接放弃，
+   * 连一次 readNote + createEditor 都不跑。
+   */
+  let tabChain: Promise<void> = Promise.resolve();
+  let pendingKey = '';
+
+  function queueTabChange(tab: { boxId: string; noteId: string } | null): void {
+    const key = tab ? `${tab.boxId}/${tab.noteId}` : '';
+    pendingKey = key;
+    // catch 必须挂上：链上任意一环抛错会让后续所有 .then 被跳过，标签切换从此永久失效
+    tabChain = tabChain
+      .then(() => (key === pendingKey ? handleTabChange(tab) : undefined))
+      .catch((e: unknown) => {
+        alert(`切换花笺失败: ${errMsg(e)}`);
+      });
+  }
+
+  /**
    * 写入序号与串行队列。
    *
    * 自动保存（1.2s 去抖）与切换标签/关窗时的 flush 会并发触发写盘；此前没有排序，
@@ -93,21 +118,22 @@
     return ok && seq === writeSeq;
   }
 
-  /** 保存一次内容并计入修改历史（内容与已保存的一致时什么都不做） */
-  async function saveContent(key: string, md: string): Promise<void> {
-    if (md === savedMdRef) return;
-    if (!(await write(key, md))) return;
+  /** 保存一次内容并计入修改历史（内容与已保存的一致时什么都不做），返回是否落盘成功 */
+  async function saveContent(key: string, md: string): Promise<boolean> {
+    if (md === savedMdRef) return true;
+    if (!(await write(key, md))) return false;
     // 写盘成功后才记入历史：写失败却留下记录会造出"从没落过盘"的幽灵版本
     recordModification(key, md);
     if (activeKey === key) publishHistoryState(key);
+    return true;
   }
 
-  /** 把编辑器当前内容写回后端；上下文由参数显式给出，不读全局 */
-  async function flush(key: string, ed: EditorInstance | null): Promise<void> {
-    if (!ed || !key) return;
+  /** 把编辑器当前内容写回后端；上下文由参数显式给出，不读全局。返回是否落盘成功 */
+  async function flush(key: string, ed: EditorInstance | null): Promise<boolean> {
+    if (!ed || !key) return true;
     // 丢弃排队中的去抖保存：它携带的是更早的内容，若在 flush 之后入队会覆盖新内容
     ed.cancelPendingSave();
-    await saveContent(key, ed.getMarkdown());
+    return saveContent(key, ed.getMarkdown());
   }
 
   /** 编辑器内容即时回调（节流 200ms），驱动右侧实时差异 */
@@ -356,22 +382,25 @@
 
   onMount(() => {
     const unsub = activeTab.subscribe((tab) => {
-      void handleTabChange(tab);
+      queueTabChange(tab);
     });
 
     // 供「关闭花匣」调用：先落盘再关后端花匣
     const unregister = registerFlush(() => flush(activeKey, editor));
 
-    // 关窗握手：Rust 侧拦截 CloseRequested 并发这个事件，最多等 500ms
+    // 关窗握手：Rust 侧拦截 CloseRequested 并发这个事件，等 ack 决定销毁还是保留窗口
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .listen('flush-request', () => {
         void (async () => {
+          let ok = true;
           try {
-            await flush(activeKey, editor);
+            ok = await flush(activeKey, editor);
+          } catch {
+            ok = false;
           } finally {
-            // 无论如何都要回 ack，否则窗口只能等超时
-            void api.flushAck();
+            // 必须回 ack：Rust 侧靠它区分「已落盘可以销毁」与「失败要保留窗口」
+            void api.flushAck(ok);
           }
         })();
       })

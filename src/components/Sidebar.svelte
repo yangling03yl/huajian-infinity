@@ -21,16 +21,20 @@
 
   // ---- 花匣排序拖拽（指针事件自实现；Windows WebView2 在 dragDropEnabled 下
   // 禁用 HTML5 DnD，故不能用 draggable 原生拖拽） ----
-  let dragIdx = $state(-1); // 正在拖拽的花匣
-  let overIdx = $state(-1); // 悬停目标槽位（插入到它之前）
+  //
+  // 拖拽源与落点一律按**花匣 id** 记录，绝不用下标：拖拽期间列表可能因
+  // refreshNotes / 开关花匣 / 启动恢复而变化，用下标会移动错对象
+  // （列表头部插入一个花匣，源下标就指向了别的花匣）。
+  let dragBoxId = $state(''); // 正在拖拽的花匣
+  let overBoxId = $state(''); // 悬停目标（插入到它之前）
   let boxListEl: HTMLDivElement | undefined = $state();
-  let pending: { idx: number; startX: number; startY: number } | null = null;
+  let pending: { boxId: string; startX: number; startY: number } | null = null;
   let ghost: HTMLElement | null = null;
   let grabOff = { x: 0, y: 0 };
   const dragOwner = {};
 
-  function onSlotPointerDown(e: PointerEvent, idx: number): void {
-    if (e.button !== 0) return;
+  function onSlotPointerDown(e: PointerEvent, boxId: string): void {
+    if (e.button !== 0 || !boxId) return;
     const t = e.target as HTMLElement;
     // 只有花匣标题栏能发起拖拽；行内按钮、花笺行（由 BoxItem 自己处理）除外
     const head = t.closest('.box-head');
@@ -42,7 +46,7 @@
     } catch {
       /* 捕获失败不影响后续流程 */
     }
-    pending = { idx, startX: e.clientX, startY: e.clientY };
+    pending = { boxId, startX: e.clientX, startY: e.clientY };
   }
 
   function onWindowPointerMove(e: PointerEvent): void {
@@ -51,11 +55,11 @@
       pending = null;
       return;
     }
-    // 以 dragIdx 判定会话已开启：即使没有 ghost 也要继续跟踪落点
-    if (ghost || dragIdx !== -1) {
+    // 以 dragBoxId 判定会话已开启：即使没有 ghost 也要继续跟踪落点
+    if (ghost || dragBoxId) {
       if (ghost) positionGhost(ghost, e.clientX, e.clientY, grabOff.x, grabOff.y);
       nudgeScrollContainer(boxListEl ?? null, e.clientY);
-      updateOverIdx(e.clientX, e.clientY);
+      updateOverBox(e.clientX, e.clientY);
       return;
     }
     if (!pending) return;
@@ -64,56 +68,59 @@
   }
 
   function beginDrag(e: PointerEvent): void {
-    const idx = pending!.idx;
+    const boxId = pending!.boxId;
     if (!claimDrag(dragOwner)) {
       pending = null;
       return;
     }
-    const head = boxListEl?.children[idx]?.querySelector('.box-head') as HTMLElement | null;
-    if (head) {
-      const rect = head.getBoundingClientRect();
-      grabOff = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      ghost = makeGhost(head);
-      positionGhost(ghost, e.clientX, e.clientY, grabOff.x, grabOff.y);
+    try {
+      const slot = boxListEl?.querySelector(
+        `[data-box-id="${CSS.escape(boxId)}"]`,
+      ) as HTMLElement | null;
+      const head = slot?.querySelector('.box-head') as HTMLElement | null;
+      if (head) {
+        const rect = head.getBoundingClientRect();
+        grabOff = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        ghost = makeGhost(head);
+        positionGhost(ghost, e.clientX, e.clientY, grabOff.x, grabOff.y);
+      }
+      dragBoxId = boxId;
+      pending = null;
+    } catch (err) {
+      // 任何异常都必须归还拖拽权，否则整个应用的拖拽会永久失效到重启
+      releaseDrag(dragOwner, false);
+      pending = null;
+      throw err;
     }
-    dragIdx = idx;
-    pending = null;
   }
 
-  function updateOverIdx(cx: number, cy: number): void {
+  function updateOverBox(cx: number, cy: number): void {
     const el = document.elementFromPoint(cx, cy)?.closest('.box-slot') as HTMLElement | null;
-    if (!el || !boxListEl?.contains(el)) {
-      if (overIdx !== -1) overIdx = -1;
+    const id = el && boxListEl?.contains(el) ? (el.dataset.boxId ?? '') : '';
+    if (!id || id === dragBoxId) {
+      if (overBoxId) overBoxId = '';
       return;
     }
-    const idx = Array.prototype.indexOf.call(boxListEl.children, el);
-    if (idx === dragIdx) {
-      if (overIdx !== -1) overIdx = -1;
-    } else if (overIdx !== idx) {
-      overIdx = idx;
-    }
+    if (overBoxId !== id) overBoxId = id;
   }
 
   function endDrag(commit: boolean): void {
-    const from = dragIdx;
-    const to = overIdx;
+    const fromId = dragBoxId;
+    const toId = overBoxId;
     removeGhost(ghost);
     ghost = null;
-    dragIdx = -1;
-    overIdx = -1;
+    dragBoxId = '';
+    overBoxId = '';
     pending = null;
     // 取消型结束不设置 click 抑制
     releaseDrag(dragOwner, commit);
-    if (!commit || from < 0 || to < 0 || from === to) return;
+    if (!commit || !fromId || !toId || fromId === toId) return;
 
-    // 按 boxId 重算顺序：拖拽期间列表可能因 refreshNotes/开关花匣而变化，
-    // 用拖拽开始时的下标会插错位置
     const snapshot = $boxes;
-    const moved = snapshot[from];
+    const moved = snapshot.find((b) => b.info.id === fromId);
     if (!moved) return;
-    const targetId = snapshot[to]?.info.id ?? null;
-    const rest = snapshot.filter((b) => b.info.id !== moved.info.id);
-    const insertAt = targetId === null ? rest.length : rest.findIndex((b) => b.info.id === targetId);
+    const rest = snapshot.filter((b) => b.info.id !== fromId);
+    const insertAt = rest.findIndex((b) => b.info.id === toId);
     if (insertAt < 0) return;
     const next = [...rest.slice(0, insertAt), moved, ...rest.slice(insertAt)];
     const order = next.map((b) => b.info.id);
@@ -128,16 +135,16 @@
 
   function onWindowPointerUp(): void {
     // 只要会话已开启就必须 releaseDrag，否则拖拽权永久泄漏
-    if (ghost || dragIdx !== -1) endDrag(true);
+    if (ghost || dragBoxId) endDrag(true);
     else pending = null;
   }
 
   function onWindowPointerCancel(): void {
-    if (ghost || pending || dragIdx !== -1) endDrag(false);
+    if (ghost || pending || dragBoxId) endDrag(false);
   }
 
   function onWindowKeyDown(e: KeyboardEvent): void {
-    if (e.key === 'Escape' && (ghost || pending || dragIdx !== -1)) endDrag(false);
+    if (e.key === 'Escape' && (ghost || pending || dragBoxId)) endDrag(false);
   }
 
   $effect(() => {
@@ -174,13 +181,14 @@
   </div>
 
   <div class="box-list" bind:this={boxListEl}>
-    {#each $boxes as b, i (b.info.id)}
+    {#each $boxes as b (b.info.id)}
       <div
         class="box-slot"
         role="presentation"
-        class:dragging={dragIdx === i}
-        class:drag-over={overIdx === i && dragIdx !== i}
-        onpointerdown={(e) => onSlotPointerDown(e, i)}
+        data-box-id={b.info.id}
+        class:dragging={dragBoxId === b.info.id}
+        class:drag-over={overBoxId === b.info.id && dragBoxId !== b.info.id}
+        onpointerdown={(e) => onSlotPointerDown(e, b.info.id)}
       >
         <BoxItem
           box={b.info}

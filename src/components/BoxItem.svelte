@@ -82,6 +82,9 @@
     busy = true;
     try {
       await removeBoxUI(box.id);
+    } catch (e) {
+      // 关闭失败时花匣必须留在界面上：后端仍持有它，静默移除会让它下次启动自己回来
+      alert(errMsg(e));
     } finally {
       busy = false;
     }
@@ -178,15 +181,26 @@
       pending = null;
       return;
     }
-    const row = notesEl?.querySelector(`[data-note-id="${note.id}"]`) as HTMLElement | null;
-    if (row) {
-      const rect = row.getBoundingClientRect();
-      grabOff = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      ghost = makeGhost(row);
-      positionGhost(ghost, e.clientX, e.clientY, grabOff.x, grabOff.y);
+    try {
+      // note.id 来自 box.json（外部数据），必须转义才能安全拼进属性选择器
+      const row = notesEl?.querySelector(
+        `[data-note-id="${CSS.escape(note.id)}"]`,
+      ) as HTMLElement | null;
+      if (row) {
+        const rect = row.getBoundingClientRect();
+        grabOff = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        ghost = makeGhost(row);
+        positionGhost(ghost, e.clientX, e.clientY, grabOff.x, grabOff.y);
+      }
+      dragNoteId = note.id;
+      pending = null;
+    } catch (err) {
+      // 任何异常都必须归还拖拽权：漏一次，dragOwner 会被永久占用，
+      // 整个应用的拖拽排序直到重启都失效（见 dnd.ts 的不变量说明）
+      releaseDrag(dragOwner, false);
+      pending = null;
+      throw err;
     }
-    dragNoteId = note.id;
-    pending = null;
   }
 
   function updateDropTarget(cx: number, cy: number): void {
