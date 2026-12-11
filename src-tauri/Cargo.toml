@@ -1,6 +1,6 @@
 [package]
 name = "huajian"
-version = "1.0.0-rc4"
+version = "1.0.0-rc5"
 description = "花笺 — 所见即所得 Markdown 笔记（花匣 .hxl 打包）"
 authors = ["阳凌"]
 edition = "2021"
